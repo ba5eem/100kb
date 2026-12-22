@@ -1,0 +1,108 @@
+# What needs Apple's software: the QR reader the app scans with (Vision) is run on pictures of AGQR codes,
+# and Xcode builds the app for the iOS Simulator without signing.
+#
+# macOS runners cost about ten times as much as Linux runners on a private repository, so this workflow only
+# runs when something that affects the app or the reader changes, and a newer push cancels an older run.
+
+name: iOS
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "ios/**"
+      - "tools/sim/camera.py"
+      - "tools/sim/render-frames.mjs"
+      - "tools/sim/vision-fixtures.mjs"
+      - "tools/gen_xcodeproj.rb"
+      - "sender/src/core/**"
+      - "sender/src/qr.js"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apple:
+    name: Vision reads the codes, Xcode builds the app
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+          node --version
+          python --version
+          mkdir -p "$RUNNER_TEMP/logs"
+
+      - name: Pictures for the Vision tests
+        run: |
+          npm ci --ignore-scripts
+          python -m pip install --quiet numpy opencv-python-headless
+          python -m pip install --quiet --only-binary :all: zxing-cpp || echo "no zxing-cpp wheel here: the report will not compare the two readers"
+          AGQR_PYTHON=python node tools/sim/vision-fixtures.mjs --out "$RUNNER_TEMP/vision"
+
+      - name: Swift tests, with Apple's QR reader on the pictures
+        env:
+          AGQR_VISION_REPORT: ${{ runner.temp }}/vision-report.md
+        run: |
+          set -o pipefail
+          AGQR_VISION_FIXTURES="$RUNNER_TEMP/vision" swift test --package-path ios/AGQRKit 2>&1 | tee "$RUNNER_TEMP/logs/swift-test.log"
+
+      - name: Vision report
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/vision-report.md" ]; then cat "$RUNNER_TEMP/vision-report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Build the app for the iOS Simulator, without signing
+        if: ${{ !cancelled() && hashFiles('ios/AirGapQR.xcodeproj/project.pbxproj') != '' }}
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project ios/AirGapQR.xcodeproj \
+            -scheme AirGapQR \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$RUNNER_TEMP/logs/xcodebuild.log" | grep -E "error:|warning:|BUILD|^\*\*|Compiling|Linking|note: " || true
+          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/logs/xcodebuild.log"
+
+      - name: The built app declares what it needs
+        if: ${{ success() && hashFiles('ios/AirGapQR.xcodeproj/project.pbxproj') != '' }}
+        run: |
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/AirGapQR.app"
+          test -d "$APP"
+          /usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$APP/Info.plist"
+
+      - name: Turn compiler and test errors into annotations
+        if: ${{ failure() }}
+        run: |
+          cd "$RUNNER_TEMP/logs"
+          { grep -hE '^/[^:]+:[0-9]+(:[0-9]+)?: error: ' ./*.log || true; } | sort -u | head -n 40 |
+            sed -E -e "s#^$GITHUB_WORKSPACE/##" \
+                   -e 's#^([^:]+):([0-9]+)(:[0-9]+)?: error: (.*)$#::error file=\1,line=\2::\4#'
+          { grep -hE '^(xcodebuild: )?error: ' ./*.log || true; } | sort -u | head -n 10 | sed -e 's#^#::error::#'
+
+      - name: Keep the logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-logs
+          path: ${{ runner.temp }}/logs
+          retention-days: 7
