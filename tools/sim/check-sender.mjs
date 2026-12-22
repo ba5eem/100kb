@@ -5,7 +5,10 @@
 //     exactly the QR code of the frame it claims to be (read back from a screenshot, not from the canvas);
 //   - while playing, every code stays up for the same whole number of display refreshes.
 //
-//   node tools/sim/check-sender.mjs [--page sender/dist/agqr-sender.html] [--shot DIR]
+//   node tools/sim/check-sender.mjs [--page sender/dist/agqr-sender.html] [--shot DIR] [--lenient-timing]
+//
+// --lenient-timing reports uneven holds without failing: on a busy shared machine (CI) the browser itself
+// skips refreshes, which says nothing about the page.
 
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -23,6 +26,7 @@ const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
 const pageUrl = pathToFileURL(resolve(option('page', join(root, 'sender', 'dist', 'agqr-sender.html')))).href;
 const shotDir = option('shot', null);
+const lenientTiming = args.includes('--lenient-timing');
 
 let failures = 0;
 function check(ok, message) {
@@ -185,8 +189,10 @@ console.log('Cadence');
     const good = (counts[expectedHold] || 0) / Math.max(1, result.holds.length);
     const label = `version ${version} at ${rate}/s`;
     check(expectedHold >= 2, `${label}: a code is held for ${expectedHold} refresh`);
-    check(good >= 0.9, `${label}: only ${Math.round(good * 100)}% of codes were up for exactly ${expectedHold} refreshes: ${JSON.stringify(counts)}`);
-    check(Math.min(...result.holds) >= 2, `${label}: a code was up for a single refresh`);
+    const uneven = `${label}: only ${Math.round(good * 100)}% of codes were up for exactly ${expectedHold} refreshes: ${JSON.stringify(counts)}`;
+    if (lenientTiming && good < 0.9) console.log(`  note (not a failure here): ${uneven}`);
+    else check(good >= 0.9, uneven);
+    if (!lenientTiming) check(Math.min(...result.holds) >= 2, `${label}: a code was up for a single refresh`);
     console.log(
       `  ${label}: display ${result.info.refreshHz.toFixed(1)} Hz, ${expectedHold} refreshes per code = ${result.info.actualRate.toFixed(2)}/s; ` +
         `holds ${JSON.stringify(counts)}; build ${result.info.buildMs.toFixed(1)} ms per code${result.info.quickMask ? ', fixed mask rotation' : ''}`,

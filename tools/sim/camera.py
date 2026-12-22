@@ -19,6 +19,11 @@ like a frame the phone could not read.
 
     python tools/sim/camera.py DIR [--fps 30] [--exposure-ms 8] [--readout-ms 16] [--px-per-module 6.5]
         [--blur 0.9] [--tilt 6] [--rotate 4] [--noise 2.5] [--seed 1] [--stats FILE] [--dump DIR]
+
+With --record OUT the frames are kept instead: OUT/camera-000000.pgm ... and OUT/record.json, which says for
+every frame which codes were on screen while it was exposed. That is the input of the test that runs Apple's
+own QR reader (tools/sim/vision-fixtures.mjs, VisionReaderTests.swift). --sensor 1920x1080 places the view of
+the code into a whole camera frame, turned the way a phone held upright delivers it. zxing-cpp is optional then.
 """
 import argparse
 import json
@@ -28,7 +33,11 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import zxingcpp
+
+try:
+    import zxingcpp
+except ImportError:  # only needed to read the codes; --record works without it
+    zxingcpp = None
 
 cv2.setNumThreads(1)
 
@@ -104,7 +113,16 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--stats", default=None, help="write a JSON summary here")
     parser.add_argument("--dump", default=None, help="save the first camera frames here, to look at")
+    parser.add_argument("--record", default=None, help="save every camera frame and record.json here; nothing is printed")
+    parser.add_argument("--frames", type=int, default=None, help="stop after this many camera frames")
+    parser.add_argument("--sensor", default=None, help="WIDTHxHEIGHT: embed the view in a whole camera frame, e.g. 1920x1080")
+    parser.add_argument("--no-read", action="store_true", help="do not run zxing-cpp on the frames")
+    parser.add_argument("--still", action="store_true", help="one camera frame per code, never caught between two codes")
     args = parser.parse_args()
+    read_codes = not args.no_read and zxingcpp is not None
+    if not read_codes and not args.record:
+        sys.exit("zxing-cpp is not installed (pip install zxing-cpp), and without --record there is nothing else to do")
+    sensor = tuple(int(v) for v in args.sensor.lower().split("x")) if args.sensor else None
 
     manifest = json.loads((Path(args.directory) / "manifest.json").read_text())
     rng = np.random.default_rng(args.seed)
@@ -133,24 +151,43 @@ def main():
     gradient = rng.uniform(-0.06, 0.06, 2)
     yy, xx = np.mgrid[0:out, 0:out].astype(np.float32) / out - 0.5
     shade = (1.0 + gradient[0] * xx + gradient[1] * yy).astype(np.float32)
+    # where the view sits in the whole camera frame: fixed for the run, a little off centre
+    if sensor:
+        view = min(out, sensor[0], sensor[1])
+        place = (int((sensor[0] - view) * rng.uniform(0.35, 0.65)), int((sensor[1] - view) * rng.uniform(0.35, 0.65)))
 
     phase = rng.uniform(0, 1 / args.fps)
     late = rng.uniform(0, 40 * code_time) if args.late_ms is None else args.late_ms / 1000.0
     late = min(late, max(0.0, (manifest["count"] - manifest["blockCount"] - 20) * code_time))
+    if args.still:
+        late = 0.0
     stats = {
         "cameraFps": args.fps, "codesPerSecond": 1 / code_time, "pxPerModule": args.px_per_module, "blur": args.blur,
         "exposureMs": args.exposure_ms, "readoutMs": args.readout_ms, "pose": pose, "startedAtCode": late / code_time,
         "frames": 0, "clean": 0, "mixed": 0, "cleanRead": 0, "mixedRead": 0, "emitTimes": [], "ranOut": False,
     }
+    recorded = []
+    if args.record:
+        Path(args.record).mkdir(parents=True, exist_ok=True)
 
     def finish():
         if args.stats:
             Path(args.stats).write_text(json.dumps(stats) + "\n")
+        if args.record:
+            keep = ("name", "contentLength", "contentSha256", "compressed", "blobLength", "blockSize", "blockCount", "version", "modules")
+            record = {key: manifest[key] for key in keep if key in manifest}
+            record.update({key: stats[key] for key in ("cameraFps", "codesPerSecond", "pxPerModule", "blur", "exposureMs", "readoutMs", "ranOut")})
+            record["sensor"] = list(sensor) if sensor else None
+            record["readByZxing"] = read_codes
+            record["frames"] = recorded
+            (Path(args.record) / "record.json").write_text(json.dumps(record) + "\n")
 
     frame = 0
     while True:
         t0 = late + phase + frame / args.fps
-        if t0 - late > args.limit_seconds:
+        if args.still:
+            t0 = (frame + 0.5) * code_time - (sweep + exposure) / 2  # the whole frame falls inside one code
+        if t0 - late > args.limit_seconds or (args.frames is not None and frame >= args.frames):
             break
         starts = t0 + row_start
         ends = starts + exposure
@@ -167,31 +204,50 @@ def main():
             rng.normal(0, 1.5 * shake * supersample, 2), raster,
         )
         light = np.zeros((raster, raster), np.float32)
-        seen = 0
+        visible = []  # (code, its share of the frame's exposure)
         for code in range(first_code, last_code + 1):
             on = (code - manifest["start"]) * code_time
             weight = np.clip(np.minimum(ends, on + code_time) - np.maximum(starts, on), 0, None) / exposure
             if weight.max() <= 0:
                 continue
-            seen += 1
+            visible.append((code, round(float(weight.mean()), 4)))
             warped = cv2.warpPerspective(screen.light(code), transform, (raster, raster), flags=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=page_light)
             light += warped * weight.astype(np.float32)[:, None]
         light = cv2.GaussianBlur(light, (0, 0), args.blur * supersample) if args.blur > 0 else light
         image = cv2.resize(light, (out, out), interpolation=cv2.INTER_AREA)
-        image = image * shade * (gain * (1 + rng.normal(0, 0.02)))
+        exposure_gain = gain * (1 + rng.normal(0, 0.02))
+        image = image * shade * exposure_gain
+        if sensor:
+            # the whole camera frame: the page goes on around the view; a phone held upright delivers the scene
+            # turned by a quarter
+            inset = (out - view) // 2
+            turned = cv2.rotate(image[inset:inset + view, inset:inset + view], cv2.ROTATE_90_COUNTERCLOCKWISE)
+            whole = np.full((sensor[1], sensor[0]), page_light * exposure_gain, np.float32)
+            whole[place[1]:place[1] + view, place[0]:place[0] + view] = turned
+            image = whole
         image = linear_to_srgb(image) * 255.0 + rng.normal(0, args.noise, image.shape)
         image = np.clip(np.rint(image), 0, 255).astype(np.uint8)
 
         if args.dump and frame < 12:
             Path(args.dump).mkdir(parents=True, exist_ok=True)
-            cv2.imwrite(str(Path(args.dump) / f"camera-{frame:04d}-{'mixed' if seen > 1 else 'clean'}.png"), image)
+            cv2.imwrite(str(Path(args.dump) / f"camera-{frame:04d}-{'mixed' if len(visible) > 1 else 'clean'}.png"), image)
 
-        texts = [r.text for r in zxingcpp.read_barcodes(image, formats=zxingcpp.BarcodeFormat.QRCode) if r.valid]
-        kind = "mixed" if seen > 1 else "clean"
+        texts = [r.text for r in zxingcpp.read_barcodes(image, formats=zxingcpp.BarcodeFormat.QRCode) if r.valid] if read_codes else []
+        kind = "mixed" if len(visible) > 1 else "clean"
         stats["frames"] += 1
         stats[kind] += 1
         if texts:
             stats[kind + "Read"] += 1
+        if args.record:
+            name = f"camera-{frame:06d}.pgm"  # one byte per pixel after a three-line header: nothing to decode
+            cv2.imwrite(str(Path(args.record) / name), image)
+            recorded.append({
+                "file": name, "kind": kind, "time": round(t0 - late + sweep + exposure, 4),
+                "codes": [code for code, _ in visible], "shares": [share for _, share in visible],
+                "zxing": len(texts) if read_codes else None,
+            })
+            frame += 1
+            continue
         try:
             for text in texts:
                 sys.stdout.write(text + "\n")
