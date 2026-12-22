@@ -1,0 +1,198 @@
+import Foundation
+import XCTest
+
+@testable import AGQRKit
+
+final class ReceiverTests: XCTestCase {
+    private func transmission(seed: UInt32, length: Int, version: Int = 10, name: String = "x.bin") -> Transmission {
+        Transmission(blob: Envelope.build(content: lcgBytes(seed: seed, length: length), name: name), version: version)!
+    }
+
+    func testSnapshotFollowsATransferFromSearchToCompletion() {
+        let tx = transmission(seed: 1, length: 2000) // 9 blocks at version 10
+        let receiver = Receiver()
+        var snapshot = receiver.snapshot(at: 100)
+        XCTAssertEqual(snapshot.phase, .searching)
+        XCTAssertNil(snapshot.progress)
+        XCTAssertNil(snapshot.elapsed)
+        XCTAssertNil(snapshot.secondsRemaining)
+
+        XCTAssertFalse(receiver.ingest(["https://example.com", "not a frame"], at: 100))
+        XCTAssertEqual(receiver.snapshot(at: 100).phase, .searching)
+        XCTAssertEqual(receiver.snapshot(at: 100).statistics.ignored, 2)
+
+        XCTAssertFalse(receiver.ingest([tx.digits(sequence: 0)], at: 101))
+        XCTAssertFalse(receiver.ingest([tx.digits(sequence: 0)], at: 101.1)) // the same code, seen again
+        XCTAssertFalse(receiver.ingest([tx.digits(sequence: 1), tx.digits(sequence: 2)], at: 101.5))
+        snapshot = receiver.snapshot(at: 101.6)
+        XCTAssertEqual(snapshot.phase, .receiving)
+        XCTAssertEqual(snapshot.progress?.rank, 3)
+        XCTAssertEqual(snapshot.progress?.blockCount, tx.blockCount)
+        XCTAssertEqual(snapshot.readsPerSecond, 4)
+        XCTAssertEqual(snapshot.newPerSecond, 3)
+        XCTAssertEqual(snapshot.elapsed ?? -1, 0.6, accuracy: 1e-9)
+        XCTAssertEqual(snapshot.sinceLastRead ?? -1, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(snapshot.sinceLastProgress ?? -1, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(snapshot.secondsRemaining ?? -1, Double(tx.blockCount - 3) / 3, accuracy: 1e-9)
+
+        // nothing read for a while: the rates fall to zero and the stall is visible
+        snapshot = receiver.snapshot(at: 110)
+        XCTAssertEqual(snapshot.readsPerSecond, 0)
+        XCTAssertEqual(snapshot.newPerSecond, 0)
+        XCTAssertNil(snapshot.secondsRemaining)
+        XCTAssertEqual(snapshot.sinceLastProgress ?? -1, 8.5, accuracy: 1e-9)
+
+        var ended = false
+        var time = 110.0
+        for sequence in 3..<UInt32(tx.blockCount) {
+            time += 0.1
+            ended = receiver.ingest([tx.digits(sequence: sequence)], at: time)
+        }
+        XCTAssertTrue(ended)
+        snapshot = receiver.snapshot(at: time + 50)
+        guard case .completed(let file) = snapshot.phase else { return XCTFail("expected completion, got \(snapshot.phase)") }
+        XCTAssertEqual(file.content, lcgBytes(seed: 1, length: 2000))
+        XCTAssertEqual(snapshot.progress?.fraction, 1)
+        XCTAssertEqual(snapshot.elapsed ?? -1, time - 101, accuracy: 1e-9) // the clock stopped at completion
+        XCTAssertEqual(snapshot.readsPerSecond, 0)
+        XCTAssertFalse(receiver.ingest([tx.digits(sequence: 40)], at: time + 60)) // more frames change nothing
+        XCTAssertEqual(receiver.snapshot(at: time + 61), snapshot)
+
+        receiver.reset()
+        XCTAssertEqual(receiver.snapshot(at: time + 62), Receiver.Snapshot())
+        XCTAssertFalse(receiver.ingest([tx.digits(sequence: 5)], at: time + 63))
+        XCTAssertEqual(receiver.snapshot(at: time + 63).progress?.rank, 1)
+    }
+
+    func testAFailedTransferIsReported() {
+        var blob = Envelope.build(content: lcgBytes(seed: 2, length: 500), name: "f")
+        blob[10] ^= 0xFF // the digest inside the envelope no longer matches the content
+        let tx = Transmission(blob: blob, version: 10)!
+        let receiver = Receiver()
+        var ended = false
+        for sequence in 0..<UInt32(tx.blockCount) {
+            ended = receiver.ingest([tx.digits(sequence: sequence)], at: Double(sequence))
+        }
+        XCTAssertTrue(ended)
+        XCTAssertEqual(receiver.snapshot(at: 99).phase, .failed(.contentChecksumMismatch))
+    }
+
+    func testNewerProtocolSightingFades() {
+        let tx = transmission(seed: 3, length: 300)
+        var bytes = tx.frame(sequence: 0).bytes
+        bytes[1] = 7
+        var resealed = Array(bytes[0..<(bytes.count - Frame.trailerLength)])
+        Frame.appendU32(&resealed, CRC32.checksum(resealed))
+        let receiver = Receiver()
+        receiver.ingest([DigitCodec.encode(resealed)], at: 10)
+        XCTAssertEqual(receiver.snapshot(at: 10.5).newerProtocolVersion, 7)
+        XCTAssertEqual(receiver.snapshot(at: 10.5).phase, .searching)
+        XCTAssertNil(receiver.snapshot(at: 10 + Receiver.newerProtocolHold + 0.1).newerProtocolVersion)
+    }
+
+    func testFollowingTheSenderToAnotherFileRestartsTheClock() {
+        let a = transmission(seed: 4, length: 3000, name: "a")
+        let b = transmission(seed: 5, length: 3000, name: "b")
+        let receiver = Receiver()
+        receiver.ingest([a.digits(sequence: 0), a.digits(sequence: 1)], at: 0)
+        for (index, sequence) in [UInt32(0), 1, 2, 3].enumerated() {
+            receiver.ingest([b.digits(sequence: sequence)], at: 20 + Double(index))
+        }
+        let snapshot = receiver.snapshot(at: 23.5)
+        XCTAssertEqual(snapshot.progress?.sessionID, b.sessionID)
+        XCTAssertEqual(snapshot.progress?.rank, 1)
+        XCTAssertEqual(snapshot.elapsed ?? -1, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(snapshot.statistics.foreign, 4)
+    }
+
+    func testManyThreadsCanFeedOneReceiver() {
+        let content = lcgBytes(seed: 6, length: 40_000)
+        let tx = Transmission(blob: Envelope.build(content: content, name: "threads.bin"), version: 12)!
+        let receiver = Receiver()
+        let texts = (0..<UInt32(tx.blockCount + 40)).map { tx.digits(sequence: $0) }
+        let group = DispatchGroup()
+        for worker in 0..<4 {
+            DispatchQueue.global().async(group: group) {
+                // every worker walks all frames from a different starting point, so each frame arrives four times
+                for step in 0..<texts.count {
+                    receiver.ingest([texts[(step + worker * 17) % texts.count]], at: Double(step) * 0.001)
+                    _ = receiver.snapshot(at: Double(step) * 0.001)
+                }
+            }
+        }
+        group.wait()
+        guard case .completed(let file) = receiver.snapshot(at: 1).phase else { return XCTFail("expected completion") }
+        XCTAssertEqual(file.content, content)
+        XCTAssertEqual(file.name, "threads.bin")
+    }
+}
+
+final class ReceivedFileStoreTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUpWithError() throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("agqr-store-\(UUID().uuidString)")
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func file(_ name: String, _ content: [UInt8]) -> ReceivedFile {
+        ReceivedFile(name: name, mediaType: "", content: content, sha256: SHA256.hash(content), wasCompressed: false)
+    }
+
+    func testSavesUnderTheSafeNameAndNumbersClashes() throws {
+        let store = ReceivedFileStore(directory: directory.appendingPathComponent("nested"))
+        let first = try store.save(file("../../report.pdf", [1, 2, 3]))
+        XCTAssertEqual(first.lastPathComponent, "report.pdf")
+        XCTAssertEqual(first.deletingLastPathComponent().standardizedFileURL.path, store.directory.standardizedFileURL.path)
+        XCTAssertEqual([UInt8](try Data(contentsOf: first)), [1, 2, 3])
+
+        // the same file again: no second copy
+        XCTAssertEqual(try store.save(file("report.pdf", [1, 2, 3])), first)
+        // another file with the same name
+        let second = try store.save(file("report.pdf", [9]))
+        XCTAssertEqual(second.lastPathComponent, "report 2.pdf")
+        let third = try store.save(file("report.pdf", [9, 9]))
+        XCTAssertEqual(third.lastPathComponent, "report 3.pdf")
+        XCTAssertEqual(try store.save(file("report.pdf", [9])), second)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.directory.path).sorted(), ["report 2.pdf", "report 3.pdf", "report.pdf"])
+    }
+
+    func testNamesWithoutExtensionEmptyNamesAndEmptyFiles() throws {
+        let store = ReceivedFileStore(directory: directory)
+        XCTAssertEqual(try store.save(file("Makefile", [1])).lastPathComponent, "Makefile")
+        XCTAssertEqual(try store.save(file("Makefile", [2])).lastPathComponent, "Makefile 2")
+        XCTAssertEqual(try store.save(file("archive.tar.gz", [1])).lastPathComponent, "archive.tar.gz")
+        XCTAssertEqual(try store.save(file("archive.tar.gz", [2])).lastPathComponent, "archive.tar 2.gz")
+        let unnamed = try store.save(file("", []))
+        XCTAssertEqual(unnamed.lastPathComponent, "agqr-e3b0c442.bin")
+        XCTAssertEqual(try Data(contentsOf: unnamed).count, 0)
+        XCTAssertEqual(try store.save(file("///", [])), unnamed)
+    }
+
+    func testVeryLongNamesStillFitTheFileSystem() throws {
+        let store = ReceivedFileStore(directory: directory)
+        // 100 four-byte characters: allowed by the name rules, too long for a file name
+        let name = String(repeating: "🔑", count: 96) + ".key"
+        XCTAssertEqual(FileName.sanitized(name), name)
+        let first = try store.save(file(name, [1]))
+        XCTAssertLessThanOrEqual(first.lastPathComponent.utf8.count, ReceivedFileStore.maxNameBytes)
+        XCTAssertTrue(first.lastPathComponent.hasSuffix(".key"))
+        let second = try store.save(file(name, [2]))
+        XCTAssertLessThanOrEqual(second.lastPathComponent.utf8.count, ReceivedFileStore.maxNameBytes)
+        XCTAssertTrue(second.lastPathComponent.hasSuffix(" 2.key"))
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual([UInt8](try Data(contentsOf: second)), [2])
+    }
+
+    func testSplitAndFit() {
+        XCTAssertEqual(ReceivedFileStore.split("a.b").stem, "a")
+        XCTAssertEqual(ReceivedFileStore.split("a.b").suffix, ".b")
+        XCTAssertEqual(ReceivedFileStore.split("noext").suffix, "")
+        XCTAssertEqual(ReceivedFileStore.split("x." + String(repeating: "e", count: 30)).suffix, "")
+        XCTAssertEqual(ReceivedFileStore.fitted(stem: "a", counter: " 2", suffix: ".b"), "a 2.b")
+        XCTAssertEqual(ReceivedFileStore.fitted(stem: String(repeating: "é", count: 200), counter: "", suffix: ".txt").utf8.count, 254)
+    }
+}

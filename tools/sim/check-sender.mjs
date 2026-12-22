@@ -1,0 +1,221 @@
+// Opens the built sender page in Chromium and checks what is really on screen:
+//
+//   - the code, quiet zone included, is never wider than 380 px, at several pixel ratios and window widths;
+//   - every module is the same whole number of device pixels, pure black or pure white, and the picture is
+//     exactly the QR code of the frame it claims to be (read back from a screenshot, not from the canvas);
+//   - while playing, every code stays up for the same whole number of display refreshes.
+//
+//   node tools/sim/check-sender.mjs [--page sender/dist/agqr-sender.html] [--shot DIR]
+
+import { createRequire } from 'node:module';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { buildEnvelope, Transmission, QUIET_ZONE_MODULES, frameGeometry } from '../../sender/src/core/index.js';
+import { numericQR } from '../../sender/src/qr.js';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const { PNG } = require('pngjs');
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const args = process.argv.slice(2);
+const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
+const pageUrl = pathToFileURL(resolve(option('page', join(root, 'sender', 'dist', 'agqr-sender.html')))).href;
+const shotDir = option('shot', null);
+
+let failures = 0;
+function check(ok, message) {
+  if (!ok) {
+    failures++;
+    console.log(`  FAIL ${message}`);
+  }
+  return ok;
+}
+
+function sampleBytes() {
+  const out = new Uint8Array(102400);
+  let x = 2026;
+  for (let i = 0; i < out.length; i++) {
+    x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+    out[i] = x >>> 24;
+  }
+  return out;
+}
+
+/**
+ * Compares what the browser painted with the module matrix the frame must have.
+ * @param png     screenshot of the viewport, in device pixels
+ * @param place   device-pixel position of the canvas in that screenshot
+ */
+function verifyPicture(png, place, info, expected) {
+  const { codePx, pxPerModule } = info;
+  const [canvasW, canvasH] = info.canvasPx;
+  const [left, top] = info.codeOriginPx;
+  const total = expected.size + 2 * QUIET_ZONE_MODULES;
+  if (!check(place.x >= 0 && place.y >= 0 && place.x + canvasW <= png.width && place.y + canvasH <= png.height, 'the canvas is not fully inside the screenshot')) return;
+  let wrong = 0;
+  let grey = 0;
+  for (let y = 0; y < canvasH; y++) {
+    for (let x = 0; x < canvasW; x++) {
+      const p = ((place.y + y) * png.width + place.x + x) * 4;
+      const value = png.data[p];
+      if ((value !== 0 && value !== 255) || png.data[p + 1] !== value || png.data[p + 2] !== value) grey++;
+      const row = Math.floor((y - top) / pxPerModule) - QUIET_ZONE_MODULES;
+      const col = Math.floor((x - left) / pxPerModule) - QUIET_ZONE_MODULES;
+      const inside = row >= 0 && col >= 0 && row < expected.size && col < expected.size;
+      const dark = inside && expected.modules[row * expected.size + col] === 1;
+      if ((value < 128) !== dark) wrong++;
+    }
+  }
+  check(grey === 0, `${grey} screen pixels are not pure black or white (the browser resampled the code)`);
+  check(wrong === 0, `${wrong} screen pixels differ from the expected QR code`);
+  check(codePx === total * pxPerModule, `code is ${codePx} device px, expected ${total} modules x ${pxPerModule}`);
+}
+
+const sample = sampleBytes();
+const blob = buildEnvelope({ content: sample, name: 'sample-100KiB.bin', mime: 'application/octet-stream' }).blob;
+const settle = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+// A real device scale factor, not an emulated one: under emulation Chromium lays out and snaps in CSS
+// pixels, which is not what a high-density display does.
+console.log('Width and pixel accuracy');
+for (const dpr of [1, 1.25, 1.5, 1.75, 2, 2.625, 3]) {
+  for (const width of [1280, 1037, 700, 393, 360, 320]) {
+    const scaled = await chromium.launch({ args: [`--force-device-scale-factor=${dpr}`, `--window-size=${width},900`] });
+    const context = await scaled.newContext({ viewport: null });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+    await page.goto(pageUrl);
+    await page.evaluate(() => window.agqrSender.ready);
+    await page.evaluate(() => window.agqrSender.pause());
+    const ratio = await page.evaluate(() => devicePixelRatio);
+    check(Math.abs(ratio - dpr) < 1e-6, `asked for pixel ratio ${dpr}, the page sees ${ratio}`);
+    const summary = [];
+    for (const [version, devicePixels] of [[25, false], [17, false], [40, false], [25, true]]) {
+      await page.evaluate(
+        ([v, dp]) => {
+          const box = document.getElementById('device-pixels');
+          if (box.checked !== dp) box.click();
+          window.agqrSender.tune(v, 12);
+          window.agqrSender.show(v + 100);
+          document.getElementById('code').scrollIntoView({ block: 'center' });
+        },
+        [version, devicePixels],
+      );
+      await settle(page);
+      const info = await page.evaluate(() => window.agqrSender.info());
+      const label = `dpr ${dpr}, window ${width}, version ${version}${devicePixels ? ', device-pixel limit' : ''}`;
+      const before = failures;
+      const modules = frameGeometry(version).modules;
+      const limitDevicePx = devicePixels ? 380 : 380 * dpr;
+      const smaller = Math.min(...info.canvasPx);
+      check(!info.error, `${label}: page shows an error: ${info.error}`);
+      check(Number.isInteger(info.pxPerModule) && info.pxPerModule >= 1, `${label}: ${info.pxPerModule} device px per module`);
+      check(info.codePx <= limitDevicePx + 1e-6, `${label}: code is ${info.codePx} device px wide, limit ${limitDevicePx}`);
+      check(info.cssWidth <= 380 + 1e-9, `${label}: code is ${info.cssWidth} CSS px wide`);
+      // the element's measured width carries the browser's 1/64-pixel layout rounding; the code's own width (above) is exact
+      check(info.canvasCssWidth <= 380 + 1 / 64, `${label}: canvas element is ${info.canvasCssWidth} CSS px wide`);
+      check(info.codePx <= smaller, `${label}: code ${info.codePx} does not fit the canvas ${info.canvasPx}`);
+      const best = Math.floor(Math.min(limitDevicePx, smaller) / modules);
+      check(info.pxPerModule === best, `${label}: ${info.pxPerModule} px per module, the largest that fits is ${best}`);
+      check(!info.quickMask && info.shown === version + 100, `${label}: unexpected state (code ${info.shown}, quick mask ${info.quickMask})`);
+      const place = await page.evaluate(() => {
+        const rect = document.getElementById('code').getBoundingClientRect();
+        return {
+          x: Math.round(rect.left * devicePixelRatio),
+          y: Math.round(rect.top * devicePixelRatio),
+          width: Math.round(rect.right * devicePixelRatio) - Math.round(rect.left * devicePixelRatio),
+          height: Math.round(rect.bottom * devicePixelRatio) - Math.round(rect.top * devicePixelRatio),
+        };
+      });
+      check(place.width === info.canvasPx[0] && place.height === info.canvasPx[1], `${label}: canvas backing store ${info.canvasPx}, painted on ${place.width}x${place.height} device px`);
+      const expected = numericQR(new Transmission(blob, version).frameDigits(version + 100), version);
+      verifyPicture(PNG.sync.read(await page.screenshot()), place, info, expected);
+      const scrolls = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+      check(!scrolls, `${label}: the page scrolls sideways`);
+      if (failures === before) summary.push(`v${version}${devicePixels ? ' (device px)' : ''} ${info.pxPerModule}x${modules}=${info.codePx}`);
+      else console.log(`  FAILED ${label}`);
+    }
+    check(errors.length === 0, `dpr ${dpr}, window ${width}: script errors: ${errors.join(' | ')}`);
+    console.log(`  dpr ${dpr}, window ${width}: ${summary.join(', ')} device px`);
+    await scaled.close();
+  }
+}
+
+const browser = await chromium.launch();
+console.log('Cadence');
+{
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  await page.goto(pageUrl);
+  await page.evaluate(() => window.agqrSender.ready);
+  for (const [version, rate] of [[25, 12], [25, 20], [17, 10], [40, 12], [25, 30]]) {
+    const result = await page.evaluate(
+      ([v, r]) =>
+        new Promise((done) => {
+          window.agqrSender.tune(v, r);
+          window.agqrSender.play();
+          const holds = [];
+          let last = -1;
+          let run = 0;
+          let frames = 0;
+          const started = performance.now();
+          const watch = () => {
+            const shown = window.agqrSender.info().shown;
+            frames++;
+            if (shown !== last) {
+              if (last >= 0 && holds.length < 400) holds.push(run);
+              last = shown;
+              run = 0;
+            }
+            run++;
+            if (performance.now() - started < 4000) requestAnimationFrame(watch);
+            else done({ holds: holds.slice(3), frames, info: window.agqrSender.info(), seconds: (performance.now() - started) / 1000 });
+          };
+          requestAnimationFrame(watch);
+        }),
+      [version, rate],
+    );
+    const counts = {};
+    for (const hold of result.holds) counts[hold] = (counts[hold] || 0) + 1;
+    const expectedHold = result.info.hold;
+    const good = (counts[expectedHold] || 0) / Math.max(1, result.holds.length);
+    const label = `version ${version} at ${rate}/s`;
+    check(expectedHold >= 2, `${label}: a code is held for ${expectedHold} refresh`);
+    check(good >= 0.9, `${label}: only ${Math.round(good * 100)}% of codes were up for exactly ${expectedHold} refreshes: ${JSON.stringify(counts)}`);
+    check(Math.min(...result.holds) >= 2, `${label}: a code was up for a single refresh`);
+    console.log(
+      `  ${label}: display ${result.info.refreshHz.toFixed(1)} Hz, ${expectedHold} refreshes per code = ${result.info.actualRate.toFixed(2)}/s; ` +
+        `holds ${JSON.stringify(counts)}; build ${result.info.buildMs.toFixed(1)} ms per code${result.info.quickMask ? ', fixed mask rotation' : ''}`,
+    );
+  }
+  if (shotDir) {
+    mkdirSync(shotDir, { recursive: true });
+    await page.evaluate(() => {
+      window.agqrSender.tune(25, 12);
+      window.agqrSender.pause();
+    });
+    writeFileSync(join(shotDir, 'sender-desktop.png'), await page.screenshot({ fullPage: true }));
+  }
+  await context.close();
+}
+
+if (shotDir) {
+  const context = await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 });
+  const page = await context.newPage();
+  await page.goto(pageUrl);
+  await page.evaluate(() => window.agqrSender.ready);
+  await page.evaluate(() => window.agqrSender.pause());
+  writeFileSync(join(shotDir, 'sender-phone.png'), await page.screenshot({ fullPage: true }));
+  await context.close();
+}
+
+await browser.close();
+if (failures) {
+  console.log(`${failures} check(s) failed`);
+  process.exit(1);
+}
+console.log('all sender checks passed');

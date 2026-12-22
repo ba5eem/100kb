@@ -1,0 +1,480 @@
+/*__FONTS__*/
+
+:root {
+  /* An optical bench: on the left the emitter (the code on pure white, never wider than 380 px),
+     on the right the instrument panel. The code is the only thing that moves. */
+  --paper: #e9ecef; /* light on purpose: a bright page keeps the phone camera's exposure balanced */
+  --surface: #ffffff; /* the code's own background; must stay pure white */
+  --ink: #12161a;
+  --ink-soft: #4f5a65;
+  --rule: #c3c9d0;
+  --signal: #d42a16; /* transmitting, and errors */
+  --font-display: "B612", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-data: "B612 Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.5 var(--font-display);
+  -webkit-text-size-adjust: 100%;
+}
+
+.bench {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 48px;
+  align-items: start;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 40px 24px 64px;
+}
+
+/* ---------- shared pieces ---------- */
+
+.tag {
+  margin: 0;
+  font: 400 12px/1.3 var(--font-data);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  max-width: 60ch;
+}
+
+.error {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--signal);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--signal);
+}
+
+.button {
+  display: inline-block;
+  padding: 8px 14px;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--ink);
+  font: 400 14px/1.3 var(--font-display);
+  cursor: pointer;
+}
+
+.button:hover {
+  background: rgba(18, 22, 26, 0.07);
+}
+
+.button.primary {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.button.primary:hover {
+  background: #2a3138;
+}
+
+.button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+.visually-hidden:focus-visible + .button,
+.preset input:focus-visible + span {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- emitter ---------- */
+
+.emitter {
+  position: sticky;
+  top: 24px;
+  width: 414px; /* 380 px of code + 16 px of padding + 1 px of border on each side */
+  max-width: 100%;
+  padding: 16px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+.emitter-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.status,
+.counter {
+  margin: 0;
+  font: 400 13px/1.3 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.counter .unit {
+  color: var(--ink-soft);
+}
+
+.lamp {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--rule);
+}
+
+.status.live .lamp {
+  background: var(--signal);
+}
+
+.plate {
+  display: grid;
+  place-items: center;
+  min-height: 380px;
+  background: var(--surface);
+}
+
+#code {
+  display: block;
+  /* The white plate the code is drawn on. The script sizes it (380 px, or what the window leaves), gives
+     it one backing pixel per device pixel and draws every module as a whole number of them. If the browser
+     still has to resample, it must not smooth. */
+  flex: none;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+}
+
+.dimension {
+  display: flex;
+  align-items: center;
+  margin: 10px auto 0;
+  width: 375px;
+  max-width: 100%;
+}
+
+.dimension .tick {
+  flex: none;
+  width: 1px;
+  height: 11px;
+  background: var(--ink);
+}
+
+.dimension .line {
+  flex: 1;
+  height: 1px;
+  background: var(--ink);
+}
+
+.limit {
+  margin: 6px 0 0;
+  text-align: center;
+  font: 400 13px/1.45 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.limit b {
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.transport {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* ---------- panel ---------- */
+
+.panel {
+  display: grid;
+  gap: 28px;
+  max-width: 580px;
+}
+
+.masthead h1 {
+  margin: 0 0 10px;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.lede {
+  margin: 0;
+  max-width: 54ch;
+}
+
+.group {
+  display: grid;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.source-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.text-box {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.text-box textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 14px/1.45 var(--font-data);
+  resize: vertical;
+}
+
+body.dragging .panel {
+  outline: 2px dashed var(--ink);
+  outline-offset: 12px;
+}
+
+/* speed presets: one segmented control, four cells */
+
+.presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+}
+
+.preset {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.preset + .preset {
+  border-left: 1px solid var(--ink);
+}
+
+.preset input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.preset span {
+  display: grid;
+  gap: 2px;
+  padding: 9px 10px;
+}
+
+.preset b {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.preset small {
+  font: 400 13px/1.3 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.preset input:checked + span {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.preset input:checked + span small {
+  color: #c9d0d7;
+}
+
+.tune summary {
+  width: fit-content;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.tune-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 14em) minmax(0, 1fr);
+  gap: 10px 16px;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.tune-grid output {
+  float: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tune-grid input[type="range"] {
+  width: 100%;
+  accent-color: var(--ink);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+/* transfer read-out */
+
+.readout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+  margin: 0;
+}
+
+.readout .wide {
+  grid-column: 1 / -1;
+}
+
+.readout dt {
+  font: 400 12px/1.3 var(--font-data);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.readout dd {
+  margin: 2px 0 0;
+  font: 400 15px/1.4 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.readout .hash {
+  font: 400 13px/1.5 var(--font-data);
+}
+
+.readout .hash b {
+  font-weight: 700;
+  background: var(--ink);
+  color: var(--surface);
+  padding: 1px 3px;
+}
+
+.steps {
+  margin: 0;
+  padding-left: 1.3em;
+  font-size: 15px;
+  max-width: 60ch;
+}
+
+.steps li + li {
+  margin-top: 4px;
+}
+
+/* ---------- narrow screens: emitter on top, panel below ---------- */
+
+@media (max-width: 900px) {
+  .bench {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    padding: 16px 16px 48px;
+  }
+
+  .emitter {
+    position: static;
+    justify-self: center;
+  }
+
+  .masthead h1 {
+    font-size: 32px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* a phone-sized window: the code gets the full width, everything else keeps a margin */
+  .bench {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .emitter {
+    padding: 10px 0 14px;
+    border-left: 0;
+    border-right: 0;
+  }
+
+  .emitter > :not(.plate):not(.dimension),
+  .panel {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+
+  .plate {
+    min-height: 0;
+  }
+
+  .presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .preset:nth-child(3) {
+    border-left: 0;
+  }
+
+  .preset:nth-child(n + 3) {
+    border-top: 1px solid var(--ink);
+  }
+
+  .readout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
