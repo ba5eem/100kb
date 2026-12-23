@@ -1,0 +1,192 @@
+// The scanner page in Chromium, with photos and screenshots from the library:
+//
+//   - screenshots of the sender page as phones and desktops make them, up to the largest screens;
+//   - the picture at 1, 2 and 3 pixels for each of its pixels, anywhere in the screenshot, and at a size in between;
+//   - files that are no photos or did not arrive whole, screenshots without the picture, with one that is too small or not sharp, or
+//     with another one, and the right one among them.
+//
+//   node still/scanner/test/check-photos.mjs [--only NAME[,NAME…]] [--shot DIR] [--work DIR]
+//
+// Needs both built pages.
+
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { testBytes } from '../../test/pictures.mjs';
+import { finished, run, work } from './browser.mjs';
+import { pictureOf } from './phone.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const NOTE = Buffer.from('Grüße – ключ, 鍵, 🔑.\nThis is what was in the picture.\n');
+const FULL = Buffer.from(testBytes(102400, 7));
+
+const pictures = { note: pictureOf(NOTE, 'note ключ.txt', 'text/plain'), full: pictureOf(FULL, 'full.bin') };
+
+/**
+ * Screenshots of a page that shows a picture. `size`: pixels of the screenshot for each pixel of the picture; `at`: where its corner
+ * is in the screenshot; `blur`: as after a messenger or a browser zoom that is not a whole number.
+ */
+const browser = await chromium.launch();
+async function screenshot(name, { picture = 'note', width, height, size, at: [x, y], background = '#fff', type = 'png', isSmooth = false }) {
+  const file = join(work, `${name}.${type}`);
+  const page = await browser.newPage();
+  const base64 = await page.evaluate(
+    async ({ pixels, ...o }) => {
+      const small = Object.assign(document.createElement('canvas'), { width: 380, height: 380 });
+      const data = Uint8ClampedArray.from(atob(pixels), (c) => c.charCodeAt(0));
+      small.getContext('2d').putImageData(new ImageData(data, 380, 380), 0, 0);
+      const canvas = Object.assign(document.createElement('canvas'), { width: o.width, height: o.height });
+      const context = canvas.getContext('2d');
+      context.fillStyle = o.background;
+      context.fillRect(0, 0, o.width, o.height);
+      context.fillStyle = '#123';
+      context.font = `${Math.round(o.height / 40)}px sans-serif`;
+      for (let line = 1; line < 40; line += 2) context.fillText('Some text that is on the page, above and below the picture. '.repeat(3), 10, (line * o.height) / 40);
+      context.imageSmoothingEnabled = o.isSmooth;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(small, o.x, o.y, 380 * o.size, 380 * o.size);
+      return canvas.toDataURL(`image/${o.type}`, 0.92).split(',')[1];
+    },
+    { pixels: pictures[picture], width, height, size, x, y, background, type, isSmooth },
+  );
+  await page.close();
+  writeFileSync(file, Buffer.from(base64, 'base64'));
+  return file;
+}
+
+const sender = fileURLToPath(new URL('../../sender/dist/lux-sender.html', import.meta.url));
+
+/** What the camera roll of a phone, or the desktop of a computer, holds after a screenshot of the sender page. */
+async function senderPage(name, context) {
+  const file = join(work, `${name}.png`);
+  const opened = await browser.newContext(context);
+  const page = await opened.newPage();
+  await page.goto(pathToFileURL(sender).href);
+  await page.waitForSelector('#stage img');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: file });
+  const hash = (await page.textContent('#hash')).replace(/\s/g, '');
+  await opened.close();
+  return { file, hash };
+}
+
+// ---------- scenarios ----------
+
+if (existsSync(sender)) {
+  await run('sender', {
+    async steps({ choose, check, frame, shot }) {
+      const remarks = [];
+      for (const [name, context] of [
+        ['iphone', { viewport: { width: 393, height: 660 }, deviceScaleFactor: 3 }],
+        ['laptop', { viewport: { width: 1440, height: 800 }, deviceScaleFactor: 2 }],
+        ['monitor', { viewport: { width: 2560, height: 1300 }, deviceScaleFactor: 1 }],
+      ]) {
+        const { file, hash } = await senderPage(name, context);
+        const since = Date.now();
+        await choose(file);
+        const arrived = await frame.waitForSelector('#result:not([hidden])', { timeout: 20000 }).then(() => true, () => false);
+        if (!check(arrived, `${name}: no file, the page says "${await frame.textContent('#title')}"`)) continue;
+        check((await frame.textContent('#r-hash')).replace(/\s/g, '') === hash, `${name}: the sender shows another hash`);
+        remarks.push(`${name} ${((Date.now() - since) / 1000).toFixed(1)} s`);
+        if (name === 'iphone') await shot('result');
+        await frame.click('#again');
+        await frame.click('#again');
+      }
+      return remarks.join(', ');
+    },
+  });
+} else console.log('left out: the sender page has not been built');
+
+/** Reads one screenshot after the other on the same page. */
+async function readAll({ choose, receives, frame, report }, list, content = NOTE, name = 'note ключ.txt') {
+  const remarks = [];
+  for (const file of list) {
+    const since = Date.now();
+    await choose(file);
+    if (!(await receives(content, name, 20))) return remarks.join(', ');
+    const { photo } = await report();
+    remarks.push(`${photo.size.width} × ${photo.size.height} in ${((Date.now() - since) / 1000).toFixed(1)} s`);
+    await frame.click('#again');
+    await frame.click('#again');
+  }
+  return remarks.join(', ');
+}
+
+await run('sizes', {
+  steps: async (tools) =>
+    readAll(tools, [
+      await screenshot('one', { width: 1366, height: 768, size: 1, at: [817, 101] }),
+      await screenshot('two', { width: 2560, height: 1440, size: 2, at: [3, 641], background: '#000' }),
+      await screenshot('zoomed', { width: 2000, height: 1500, size: 2.63, at: [500.4, 300.7], isSmooth: true }),
+    ]),
+});
+
+await run('large', {
+  steps: async (tools) =>
+    readAll(tools, [
+      await screenshot('wide', { width: 3440, height: 1440, size: 1, at: [2977, 1013] }),
+      await screenshot('five', { width: 5120, height: 2880, size: 2, at: [2301, 1207], background: '#b5b5b5' }),
+      await screenshot('scrolled', { width: 1290, height: 7000, size: 3, at: [75, 5113] }),
+    ]),
+});
+
+await run('full', {
+  steps: async (tools) =>
+    readAll(
+      tools,
+      [
+        await screenshot('full-one', { picture: 'full', width: 1920, height: 1080, size: 1, at: [771, 333] }),
+        await screenshot('full-48', { picture: 'full', width: 8064, height: 6048, size: 14, at: [1301, 377], type: 'jpeg', isSmooth: true }),
+      ],
+      FULL,
+      'full.bin',
+    ),
+});
+
+await run('files', {
+  async steps({ choose, check, title, settled, receives, shot, frame }) {
+    const picture = await screenshot('picture', { width: 1000, height: 900, size: 2, at: [100, 100] });
+    const nothing = await screenshot('nothing', { width: 1200, height: 900, size: 0.01, at: [5, 5] });
+    const small = await screenshot('small', { picture: 'full', width: 1200, height: 900, size: 0.9, at: [300, 200], isSmooth: true });
+    const zoomed = await screenshot('zoomed-full', { picture: 'full', width: 1200, height: 900, size: 1.1, at: [300, 200], isSmooth: true });
+    const other = await screenshot('other', { width: 1200, height: 900, size: 2, at: [100, 100], type: 'jpeg' });
+    const files = { pdf: `%PDF-1.7${' and so on'.repeat(200)}`, broken: readFileSync(picture).subarray(0, 135), empty: '' };
+    const paths = Object.fromEntries(
+      Object.entries(files).map(([name, content]) => {
+        const path = join(work, `${name}.png`);
+        writeFileSync(path, content);
+        return [name, path];
+      }),
+    );
+    for (const [chosen, expected] of [
+      [[paths.pdf], 'That photo cannot be opened'],
+      [[paths.broken], 'That photo did not arrive'],
+      [[paths.empty], 'That photo did not arrive'],
+      [[nothing], 'No picture was found in that photo'],
+      [[small], 'The picture is too small in the screenshot'],
+      [[zoomed], 'The screenshot is not sharp enough'],
+      [[other], 'The last photo does not fit the others'],
+      [[nothing, paths.broken], 'No picture was found in these photos'],
+    ]) {
+      await choose(...chosen);
+      await settled();
+      check((await title()) === expected, `${chosen}: the page says "${await title()}"`);
+      check(await frame.isVisible('#photos-label'), 'there is no way to choose another one');
+    }
+    await shot('nothing');
+    await choose(paths.pdf, nothing, picture, nothing);
+    await receives(NOTE, 'note ключ.txt');
+    await shot('result');
+    check((await frame.textContent('#r-text')).startsWith('Grüße – ключ, 鍵, 🔑.'), 'the text is not shown');
+    await frame.click('#copy');
+    check((await frame.evaluate(() => navigator.clipboard.readText())) === NOTE.toString(), 'another text was copied');
+    check((await frame.textContent('#copy')) === 'Copied', 'nothing says that the text was copied');
+    await frame.click('#again');
+    check(await frame.isVisible('#camera'), 'a copied text needs no second tap');
+  },
+});
+
+await browser.close();
+finished();

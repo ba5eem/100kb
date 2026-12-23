@@ -1,0 +1,537 @@
+/*__FONTS__*/
+
+:root {
+  /* The other end of the optical bench: the sender is a light table, this is the instrument that reads it. Dark on purpose, because
+     a bright phone in front of the picture would show up in it as a reflection. The file is handed over on a white slip. */
+  --ground: #0f1316;
+  --raised: #1a2025;
+  --rule: #39434c;
+  --text: #f3f5f7;
+  --soft: #aeb8c1;
+  --signal: #ff6a4d; /* the lamp of the bench, light enough for a dark ground */
+  --paper: #ffffff;
+  --ink: #12161a;
+  --ink-soft: #4f5a65;
+  --font-display: "B612", system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-data: "B612 Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--ground);
+  /* Safari reloads a page that is pulled down, and everything read so far would be gone */
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  font: 400 1rem/1.45 var(--font-display);
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 8px 0 40px;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+dd,
+pre {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Stop is up here so that it stays where it is, however long the advice below the finder gets. */
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  min-height: 44px;
+  padding: 0 16px;
+}
+
+.masthead h1 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.masthead .button {
+  min-height: 44px;
+  padding: 6px 20px;
+}
+
+#scan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+/* ---------- finder ---------- */
+
+.finder {
+  position: relative;
+  aspect-ratio: 1;
+  /* leaves room below for the advice and the signal, so that nobody has to scroll while aiming */
+  width: min(100%, max(180px, 100vh - 266px));
+  width: min(100%, max(180px, 100svh - 266px));
+  margin: 0 auto;
+  overflow: hidden;
+  background: var(--raised);
+}
+
+/* The <video> is always there, because Safari stops one that is hidden. What people see is the canvas in front. */
+.finder video,
+.finder canvas,
+.marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.finder video,
+.finder canvas {
+  object-fit: contain;
+}
+
+.finder canvas {
+  background: var(--raised);
+}
+
+.marks {
+  fill: none;
+  pointer-events: none;
+}
+
+.marks .mark {
+  stroke: var(--text);
+  stroke-width: 0.9;
+}
+
+/* keeps the lines visible in front of a white page */
+.marks .casing {
+  stroke: rgb(0 0 0 / 55%);
+  stroke-width: 2;
+}
+
+.marks .outline {
+  stroke: var(--signal);
+  stroke-width: 1.1;
+}
+
+.found {
+  stroke-linejoin: round;
+  opacity: 0;
+  transition: opacity 200ms linear;
+}
+
+.found.in-view {
+  opacity: 1;
+}
+
+.start {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: min(100% - 32px, 280px);
+  place-content: center;
+  gap: 12px;
+}
+
+.zoom {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--text);
+  border-radius: 2px;
+  background: rgb(15 19 22 / 72%);
+  transform: translateX(-50%);
+}
+
+.zoom button {
+  min-width: 48px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: 400 1rem/1 var(--font-display);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.zoom button[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--ground);
+}
+
+/* ---------- controls ---------- */
+
+.button {
+  display: inline-grid;
+  place-items: center;
+  min-height: 48px;
+  padding: 10px 18px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  font: 400 1rem/1.25 var(--font-display);
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.button.primary {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--ground);
+}
+
+.link {
+  padding: 10px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: 400 1rem/1.45 var(--font-display);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.button:active,
+.link:active {
+  opacity: 0.65;
+}
+
+/* The headings get the focus so that VoiceOver reads them. They are no controls and need no ring. */
+h2:focus {
+  outline: none;
+}
+
+.button:focus-visible,
+.link:focus-visible,
+.visually-hidden:focus-visible + .button,
+summary:focus-visible,
+pre:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.zoom button:focus-visible {
+  outline: 3px solid var(--signal);
+  outline-offset: -4px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- what to do now, and the signal ---------- */
+
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 0 16px;
+}
+
+.heading {
+  display: grid;
+  gap: 6px;
+}
+
+.heading h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.heading p,
+.heading ul {
+  color: var(--soft);
+}
+
+.heading ul {
+  display: grid;
+  gap: 4px;
+  padding-left: 1.2em;
+}
+
+/* read like the scale of a light meter: it has to get to the end of the line */
+.reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 16px;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.reading .label {
+  font-weight: 700;
+}
+
+.reading .figure {
+  min-height: 1.1em;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--signal);
+}
+
+.scale {
+  grid-column: 1 / -1;
+  height: 20px;
+  overflow: hidden;
+  /* a line at every tenth, and one all along the bottom */
+  background:
+    linear-gradient(var(--rule), var(--rule)) 0 100% / 100% 1px no-repeat,
+    repeating-linear-gradient(90deg, var(--rule) 0 1px, transparent 1px 10%) 0 100% / 100% 8px no-repeat,
+    linear-gradient(var(--soft), var(--soft)) 100% 100% / 1px 100% no-repeat;
+}
+
+.scale div {
+  height: 8px;
+  background: var(--signal);
+  transform: scaleX(0);
+  transform-origin: 0 0;
+  transition: transform 300ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.reading #count {
+  grid-column: 1 / -1;
+  color: var(--soft);
+}
+
+.offer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  justify-items: start;
+}
+
+.hint {
+  font-size: 0.875rem;
+  color: var(--soft);
+}
+
+.hint:empty {
+  display: none;
+}
+
+/* ---------- result: the slip ---------- */
+
+.slip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin: 0 16px;
+  padding: 20px 18px;
+  border-radius: 2px;
+  background: var(--paper);
+  color: var(--ink);
+  color-scheme: light;
+}
+
+.slip h2 {
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.slip .name {
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.slip .facts {
+  margin-top: -10px;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.slip img {
+  max-width: 100%;
+  max-height: 320px;
+  justify-self: start;
+  border: 1px solid #c3c9d0;
+}
+
+.slip pre {
+  max-height: 240px;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid #c3c9d0;
+  font: 400 0.875rem/1.5 var(--font-data);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: grid;
+  gap: 10px;
+}
+
+.slip .button.primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.slip h3 {
+  margin-bottom: -8px;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.slip .hint {
+  color: var(--ink-soft);
+}
+
+.slip :focus-visible {
+  outline-color: #c82715;
+}
+
+.hash {
+  font: 400 0.875rem/1.55 var(--font-data);
+  overflow-wrap: anywhere;
+}
+
+.hash b {
+  padding: 1px 3px;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 400;
+}
+
+/* ---------- folded away ---------- */
+
+details {
+  padding: 0 16px;
+}
+
+summary {
+  width: fit-content;
+  padding: 10px 0;
+  color: var(--soft);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+details ol {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding-left: 1.4em;
+}
+
+details dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 16px;
+  margin-bottom: 14px;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+details dt {
+  color: var(--soft);
+}
+
+details dd {
+  overflow-wrap: anywhere;
+}
+
+details .offer + .offer {
+  margin-top: 16px;
+}
+
+noscript {
+  display: block;
+  padding: 16px;
+}
+
+/* a phone held sideways: the advice goes beside the finder */
+@media (orientation: landscape) and (max-height: 480px) {
+  main {
+    max-width: none;
+  }
+
+  #scan {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+
+  #scan details {
+    grid-column: 1 / -1;
+  }
+
+  .finder {
+    width: calc(100vh - 76px);
+    width: calc(100svh - 76px);
+    margin: 0 0 0 16px;
+  }
+}
+
+/* A finger leaves a hover behind, so only for a mouse. */
+@media (hover: hover) and (pointer: fine) {
+  .button:hover,
+  .link:hover {
+    opacity: 0.8;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .found,
+  .scale div {
+    transition: none;
+  }
+}
