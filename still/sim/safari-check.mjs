@@ -52,6 +52,12 @@ const pages = new Map([
   ['/', withScript('scanner', outputFiles[0].text)],
   ['/sender', withScript('sender', TELL_SENDER)],
 ]);
+/** The page's code around the place of an error. The scripts are packed into a few long lines, where the number of a line says little. */
+function codeAt({ at, stack }) {
+  const [, path, line, column] = /:\/\/[^/]+(\/[^:\s]*):(\d+):(\d+)/.exec(`${at}\n${stack}`) || [];
+  const code = (pages.get(path) || '').split('\n')[line - 1] || '';
+  return `${code.slice(Math.max(0, column - 200), column)} <<< here >>> ${code.slice(column, Number(column) + 100)}`;
+}
 const asked = new Set(); // which of them Safari has asked for
 const told = new Map(); // what the pages have said, by its kind
 
@@ -70,7 +76,7 @@ const server = createServer(async (request, response) => {
     const { what, ...facts } = JSON.parse(body);
     if (what === 'shot') await screenshot(facts.name).catch((error) => console.log(`no screenshot: ${error.message}`));
     else if (what === 'check') console.log(`${facts.ok ? 'ok  ' : 'FAIL'} ${facts.name}  ${JSON.stringify(facts.details)}`);
-    else console.log(`${what}: ${JSON.stringify(facts)}`);
+    else console.log(`${what}: ${JSON.stringify(facts)}${what === 'error' ? `\n  at ${codeAt(facts)}` : ''}`);
     response.end();
     told.set(what, facts);
   } else if (pages.has(request.url)) {

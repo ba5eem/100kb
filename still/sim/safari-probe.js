@@ -125,7 +125,7 @@ async function main() {
 
 window.addEventListener('error', (event) => {
   failures++;
-  tell('error', { message: String(event.message), at: `${event.filename}:${event.lineno}` });
+  tell('error', { message: String(event.message), at: `${event.filename}:${event.lineno}:${event.colno}`, stack: event.error && event.error.stack });
 });
 window.addEventListener('unhandledrejection', (event) => {
   failures++;
