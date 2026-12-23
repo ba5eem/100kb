@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { packPayload } from '../js/payload.js';
 import { ADDED, NOTHING } from '../js/reader.js';
-import { blurred, covered, newReader, photo, planes, sha256, spotted, testBytes, testPayload, wavy, within } from './pictures.mjs';
+import { blurred, covered, newReader, photo, planes, sha256, spotted, striped, testBytes, testPayload, wavy, within } from './pictures.mjs';
 
 const reader = await newReader();
 beforeEach(() => reader.reset());
@@ -93,6 +93,15 @@ for (const [name, background] of [['black', [0, 0, 0]], ['grey', [181, 181, 181]
     assert.equal(add(blurred(photo(5, { scale: 3, margin: 90, background }), 3)), ADDED);
     assert.equal(reader.solve(), true);
     assert.equal(sha256(reader.payload()), sha256(testPayload(5)));
+  });
+}
+
+for (const [classIndex, scale] of [[0, 6], [2, 5], [5, 7]]) {
+  test(`a picture whose pixels show as red, green and blue stripes is found and read, class ${classIndex}, ${scale} pixels wide`, () => {
+    const { data, frame } = planes(striped(photo(classIndex, { scale }), scale));
+    assert.equal(reader.addPlanes(data, frame), ADDED);
+    assert.equal(reader.solve(), true);
+    assert.equal(sha256(reader.payload()), sha256(testPayload(classIndex)));
   });
 }
 

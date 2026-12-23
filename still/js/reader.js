@@ -110,7 +110,7 @@ export class StillReader {
    * corners: the middles of the four corner marks in the last photo, clockwise from its upper left, in pixels of the photo
    * count: photos added. It goes back to 1 as soon as another picture has come into view: the reader starts over by itself
    * bits, need: bits per module that got through at the last solve(), and how many the content takes. bits / need is the progress
-   * match: 0 … 1, how well the last photo fits
+   * match: 0 … 1, how well the last photo fits what is known of every picture. Low when it is blurred, or taken from too far away
    */
   get info() {
     const n = new Float32Array(this.core.memory.buffer, this.core.lux_info(), 32);

@@ -38,7 +38,7 @@ const uint8_t *lux_payload(void);  // the content, lux_class_bytes(info[LUX_CLAS
 enum {
   LUX_STATE,  // result of the last lux_add
   LUX_SCALE,  // camera pixels per module of the picture
-  LUX_MATCH,  // how well the last photo fits, 0..1
+  LUX_MATCH,  // how well the last photo fits the known colours of the reference modules, 0..1. Low when it is blurred or taken from afar
   LUX_BITS,   // how many bits per module get through; the content comes out a little above LUX_NEED
   LUX_COUNT,  // photos added
   LUX_ROUNDS,

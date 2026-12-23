@@ -421,18 +421,19 @@ static void centre(const photo *im, const float *h, int c, float *out) {  // the
 }
 static float quad[8];
 static int find(const photo *im, float *h) {
-  int m = mini(im->w, im->h), first = maxi(1, m / 1400), tries[3] = {first, first > 1 ? first - 1 : 0, first == 1 ? 2 : first + 1};
+  // In a very sharp photo from nearby, the red, green and blue stripes of a monitor show, and cut the marks into pieces. In a coarser view
+  // they run together again.
+  const int first = maxi(1, mini(im->w, im->h) / 1400), views = 4;
   // Sharp marks show at most thresholds, blurred ones only close to the mean, and each corner has its own light: so the marks are collected
   static const struct {
     int which;
     float cut;
   } looksAt[] = {{0, 1.2f}, {0, 1.02f}, {0, .95f}, {1, .95f}, {2, 1.02f}, {0, 1.1f}, {0, .8f}};
   const int all = sizeof looksAt / sizeof *looksAt;
-  for (int t = 0; t < 3 * all; t++) {
-    if (!tries[t / all]) continue;
+  for (int t = 0; t < views * all; t++) {
     if (t % all == 0) {
       nmarks = 0;
-      if (!shrink(im, tries[t / all])) {
+      if (!shrink(im, first + t / all)) {
         t += all - 1;
         continue;
       }
@@ -597,14 +598,15 @@ static int cholesky(double *a, int n, double *b, int m) {  // a: n x n (lower pa
   return 1;
 }
 // How well the reference modules of a zone fit when the grid is moved by (dx, dy) fine steps: the mean correlation of the three colours
-static float fit(const int *list, int n, int cls, int dx, int dy) {
+// How well the light in some of the reference modules fits what they show, 0..1. list: which ones, 0 for all of them
+static float fit(float (*light)[GRID * GRID], const int *list, int n, int cls, int dx, int dy) {
   int o = dy * GRID + dx;
   float total = 0;
   for (int c = 0; c < 3; c++) {
     float s = 0, s2 = 0, t = 0, t2 = 0, st = 0;
-    const float *g = smooth3[c];
+    const float *g = light[c];
     for (int k = 0; k < n; k++) {
-      int i = list[k];
+      int i = list ? list[k] : k;
       float a = g[fineIndex(pilotCell[i]) + o], b = lights[3][pilotLevel[cls][i][c]];
       s += a;
       s2 += a * a;
@@ -636,7 +638,7 @@ static float settle(pose *p, int cls, int zones, int reach, int order,
       int bx = 0, by = 0;
       for (int dy = -reach; dy <= reach; dy++)
         for (int dx = -reach; dx <= reach; dx++) {
-          float f = fit(list, n, cls, dx, dy);
+          float f = fit(smooth3, list, n, cls, dx, dy);
           if (f > best) {
             best = f;
             bx = dx;
@@ -645,11 +647,11 @@ static float settle(pose *p, int cls, int zones, int reach, int order,
         }
       float ox = 0, oy = 0;
       if (bx > -reach && bx < reach) {
-        float a = fit(list, n, cls, bx - 1, by), b = fit(list, n, cls, bx + 1, by), q = a + b - 2 * best;
+        float a = fit(smooth3, list, n, cls, bx - 1, by), b = fit(smooth3, list, n, cls, bx + 1, by), q = a + b - 2 * best;
         if (q < 0) ox = .5f * (a - b) / q;
       }
       if (by > -reach && by < reach) {
-        float a = fit(list, n, cls, bx, by - 1), b = fit(list, n, cls, bx, by + 1), q = a + b - 2 * best;
+        float a = fit(smooth3, list, n, cls, bx, by - 1), b = fit(smooth3, list, n, cls, bx, by + 1), q = a + b - 2 * best;
         if (q < 0) oy = .5f * (a - b) / q;
       }
       mean += best;
@@ -906,7 +908,7 @@ static int addPhoto(const photo *im) {
     for (int c = 0; c < LUX_CLASSES; c++)
       for (int dy = -3; dy <= 3; dy++)
         for (int dx = -3; dx <= 3; dx++) {
-          float f = fit(near, nn, c, dx, dy);
+          float f = fit(smooth3, near, nn, c, dx, dy);
           if (f > best) {
             best = f;
             rot = r;
@@ -946,12 +948,9 @@ static int addPhoto(const photo *im) {
     }
     if (!again)
       added = 0;
-    else if (same < .3f) {  // the same picture, but one of the photos is too poor to put them together exactly
-      info[LUX_MATCH] = same;
+    else if (same < .3f)  // the same picture, but one of the photos is too poor to put them together exactly
       return info[LUX_STATE] = LUX_POOR;
-    }
   }
-  if (added) info[LUX_MATCH] = same;
   if (!added) {  // the first photo of a picture
     takeFine(im, &p, px);
     bent = p;
@@ -961,6 +960,7 @@ static int addPhoto(const photo *im) {
     theClass = cls;
     info[LUX_BITS] = info[LUX_FAILING] = info[LUX_ROUNDS] = 0;
   }
+  info[LUX_MATCH] = fit(unit, 0, pilots, cls, 0, 0);
   const float *level = lights[codeOf(cls)->bits];
   float mean = 0, square = 0, weight = 0;
   for (int k = 0; k < 8; k++) {

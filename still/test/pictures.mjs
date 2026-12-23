@@ -136,6 +136,21 @@ export function wavy({ data, width, height }, strength = 45) {
   return { data: out, width, height };
 }
 
+/** The photo of a monitor, so sharp that the red, green and blue stripes show of which each of its pixels is made, `scale` pixels wide. */
+export function striped({ data, width, height }, scale) {
+  const out = Uint8ClampedArray.from(data);
+  const stripe = scale / 3;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      for (let c = 0; c < 3; c++) {
+        const share = Math.max(0, Math.min((x % scale) + 1, (c + 1) * stripe) - Math.max(x % scale, c * stripe));
+        out[4 * (y * width + x) + c] *= share ** (1 / 2.2);
+      }
+    }
+  }
+  return { data: out, width, height };
+}
+
 /** The same photo somewhere in a larger one, as in a screenshot of a whole page. */
 export function within({ data, width, height }, { width: across, height: down, x, y }) {
   const out = new Uint8ClampedArray(across * down * 4).fill(255);
