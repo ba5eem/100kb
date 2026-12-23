@@ -2,7 +2,7 @@
 # Simulator: a transfer filmed by the simulated camera takes the place of the lens, everything behind it is
 # the real app. This needs a Mac, so it runs on a macOS runner.
 #
-# macOS runners cost about ten times as much as Linux runners on a private repository, so this workflow only
+# macOS runners are free on a public repository and dear on a private one, where this workflow does nothing. It only
 # runs when the app, its package or its project change, and a newer push cancels an older run.
 # It reacts to `push`, not `pull_request`: a pull request's path filter looks at everything the pull request
 # has changed so far, so every later push would run it again.
@@ -29,6 +29,7 @@ concurrency:
 jobs:
   app:
     name: The app builds and receives a file
+    if: ${{ !github.event.repository.private }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:

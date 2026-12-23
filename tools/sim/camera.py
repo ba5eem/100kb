@@ -24,6 +24,9 @@ With --record OUT the frames are kept instead: OUT/camera-000000.pgm ... and OUT
 every frame which codes were on screen while it was exposed. That is the input of the test that runs Apple's
 own QR reader (tools/sim/vision-fixtures.mjs, VisionReaderTests.swift). --sensor 1920x1080 places the view of
 the code into a whole camera frame, turned the way a phone held upright delivers it. zxing-cpp is optional then.
+
+With --film FILE.mjpeg they become a film that Chromium takes for a camera. That is the input of the test of the
+scanner page (tools/sim/check-scanner.mjs).
 """
 import argparse
 import json
@@ -114,14 +117,17 @@ def main():
     parser.add_argument("--stats", default=None, help="write a JSON summary here")
     parser.add_argument("--dump", default=None, help="save the first camera frames here, to look at")
     parser.add_argument("--record", default=None, help="save every camera frame and record.json here; nothing is printed")
+    parser.add_argument("--film", default=None, help="write every camera frame into this Motion JPEG file; nothing is printed")
     parser.add_argument("--frames", type=int, default=None, help="stop after this many camera frames")
     parser.add_argument("--sensor", default=None, help="WIDTHxHEIGHT: embed the view in a whole camera frame, e.g. 1920x1080")
+    parser.add_argument("--aim", type=float, default=None, help="with --sensor: how far from the centre the code may be, in camera pixels")
     parser.add_argument("--no-read", action="store_true", help="do not run zxing-cpp on the frames")
     parser.add_argument("--still", action="store_true", help="one camera frame per code, never caught between two codes")
     args = parser.parse_args()
     read_codes = not args.no_read and zxingcpp is not None
-    if not read_codes and not args.record:
-        sys.exit("zxing-cpp is not installed (pip install zxing-cpp), and without --record there is nothing else to do")
+    keep = args.record or args.film  # the frames are what is wanted, not the text in them
+    if not read_codes and not keep:
+        sys.exit("zxing-cpp is not installed (pip install zxing-cpp), and without --record or --film there is nothing else to do")
     sensor = tuple(int(v) for v in args.sensor.lower().split("x")) if args.sensor else None
 
     manifest = json.loads((Path(args.directory) / "manifest.json").read_text())
@@ -154,7 +160,11 @@ def main():
     # where the view sits in the whole camera frame: fixed for the run, a little off centre
     if sensor:
         view = min(out, sensor[0], sensor[1])
-        place = (int((sensor[0] - view) * rng.uniform(0.35, 0.65)), int((sensor[1] - view) * rng.uniform(0.35, 0.65)))
+        spare = (sensor[0] - view, sensor[1] - view)
+        off = rng.uniform(-0.15, 0.15, 2)
+        if args.aim is not None:  # the person holds the code inside a finder
+            off = [side * args.aim / 0.15 / max(room, 1) for side, room in zip(off, spare)]
+        place = tuple(int(min(max(room * (0.5 + part), 0), room)) for room, part in zip(spare, off))
 
     phase = rng.uniform(0, 1 / args.fps)
     late = rng.uniform(0, 40 * code_time) if args.late_ms is None else args.late_ms / 1000.0
@@ -169,13 +179,16 @@ def main():
     recorded = []
     if args.record:
         Path(args.record).mkdir(parents=True, exist_ok=True)
+    film = open(args.film, "wb") if args.film else None
 
     def finish():
+        if film:
+            film.close()
         if args.stats:
             Path(args.stats).write_text(json.dumps(stats) + "\n")
         if args.record:
-            keep = ("name", "contentLength", "contentSha256", "compressed", "blobLength", "blockSize", "blockCount", "version", "modules")
-            record = {key: manifest[key] for key in keep if key in manifest}
+            copied = ("name", "contentLength", "contentSha256", "compressed", "blobLength", "blockSize", "blockCount", "version", "modules")
+            record = {key: manifest[key] for key in copied if key in manifest}
             record.update({key: stats[key] for key in ("cameraFps", "codesPerSecond", "pxPerModule", "blur", "exposureMs", "readoutMs", "ranOut")})
             record["sensor"] = list(sensor) if sensor else None
             record["readByZxing"] = read_codes
@@ -246,6 +259,9 @@ def main():
                 "codes": [code for code, _ in visible], "shares": [share for _, share in visible],
                 "zxing": len(texts) if read_codes else None,
             })
+        if film:
+            film.write(cv2.imencode(".jpg", cv2.cvtColor(image, cv2.COLOR_GRAY2BGR), [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes())
+        if keep:
             frame += 1
             continue
         try:

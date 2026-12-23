@@ -1,5 +1,6 @@
-# Everything that can be checked without Apple hardware: the sender page, the protocol in both languages,
-# and a whole transfer through a simulated phone camera. Linux runners only.
+# Everything that can be checked without Apple hardware: both pages, the protocol in both languages, and whole
+# transfers through a simulated phone camera. Linux runners only, and only while the repository is public, where
+# they are free.
 
 name: CI
 
@@ -18,7 +19,8 @@ concurrency:
 
 jobs:
   core:
-    name: Sender, protocol and Swift core
+    name: Pages, protocol and Swift core
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -34,9 +36,10 @@ jobs:
       - name: JavaScript tests
         run: npm test
 
-      - name: The committed page and test vectors are what the sources produce
+      - name: The committed pages and test vectors are what the sources produce
         run: |
           node sender/build.mjs --check
+          node scanner/build.mjs --check
           node tools/gen-vectors.mjs --check
 
       - name: Swift tests
@@ -51,7 +54,8 @@ jobs:
           ruby tools/gen_xcodeproj.rb --check
 
   end-to-end:
-    name: Page to simulated camera to Swift decoder
+    name: Sender page to simulated camera to scanner
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -70,8 +74,11 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet -r tools/sim/requirements.txt
 
-      - name: The page draws exactly the expected codes, never wider than 380 px
+      - name: The sender page draws exactly the expected codes, never wider than 380 px
         run: node tools/sim/check-sender.mjs --lenient-timing
 
-      - name: Whole transfers, filmed by a simulated camera
+      - name: Whole transfers, filmed by a simulated camera, to the core of the iPhone app
         run: AGQR_PYTHON="$RUNNER_TEMP/venv/bin/python" node tools/sim/e2e.mjs
+
+      - name: Whole transfers, filmed by a simulated camera, to the scanner page
+        run: AGQR_PYTHON="$RUNNER_TEMP/venv/bin/python" node tools/sim/check-scanner.mjs

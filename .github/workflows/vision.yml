@@ -2,7 +2,7 @@
 # codes as the sender draws them, whole transfers filmed by a simulated camera, and single frames at several
 # sizes and amounts of blur. This needs a Mac, so it runs on a macOS runner.
 #
-# macOS runners cost about ten times as much as Linux runners on a private repository, so this workflow only
+# macOS runners are free on a public repository and dear on a private one, where this workflow does nothing. It only
 # runs when the reader, the protocol or the picture tools change, and a newer push cancels an older run.
 # It reacts to `push`, not `pull_request`: a pull request's path filter looks at everything the pull request
 # has changed so far, so every later push would run it again.
@@ -33,6 +33,7 @@ concurrency:
 jobs:
   vision:
     name: Apple's QR reader on AGQR codes
+    if: ${{ !github.event.repository.private }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
