@@ -3,11 +3,11 @@ import SwiftUI
 @main
 @MainActor
 struct AirGapQRApp: App {
-    @StateObject private var model = ScannerModel()
+    @StateObject private var model = AppModel()
 
     var body: some Scene {
         WindowGroup {
-            ScannerScreen(model: model)
+            RootScreen(app: model)
         }
     }
 }

@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// The app's one screen. It shows the camera while scanning and the result once a transfer is done;
+/// The scanner for a moving code. It shows the camera while scanning and the result once a transfer is done;
 /// the received files open as a sheet on top of either.
 @MainActor
 struct ScannerScreen: View {
     @ObservedObject var model: ScannerModel
+    /// Back to the scanner the app opens with.
+    let goBack: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     @State private var showsFiles = false
 
@@ -34,9 +36,15 @@ struct ScannerScreen: View {
     private var stageContent: some View {
         switch model.stage {
         case .preparing, .scanning, .saving:
-            CameraStage(model: model, openFiles: { openFiles() })
+            CameraStage(model: model, goBack: goBack, openFiles: { openFiles() })
         case .completed(let result):
-            ResultScreen(model: model, result: result, openFiles: { openFiles() })
+            ResultScreen(
+                result: result,
+                symbol: "qrcode.viewfinder",
+                scanAnother: { model.scanAnother() },
+                openFiles: { openFiles() },
+                goBack: goBack
+            )
         case .failed(let reason):
             ScannerNotice(
                 symbol: "exclamationmark.triangle",
@@ -45,10 +53,11 @@ struct ScannerScreen: View {
                 advice: "Nothing was saved. Scan the code again.",
                 actionTitle: "Try again",
                 action: { model.scanAnother() },
-                openFiles: { openFiles() }
+                openFiles: { openFiles() },
+                others: [wayBack]
             )
         case .cameraDenied:
-            CameraAccessNotice(openFiles: { openFiles() })
+            CameraAccessNotice(openFiles: { openFiles() }, others: [wayBack])
         case .cameraUnavailable(let reason):
             ScannerNotice(
                 symbol: "video.slash",
@@ -57,9 +66,14 @@ struct ScannerScreen: View {
                 advice: "Files you received earlier are still here.",
                 actionTitle: "Try again",
                 action: { model.retryCamera() },
-                openFiles: { openFiles() }
+                openFiles: { openFiles() },
+                others: [wayBack]
             )
         }
+    }
+
+    private var wayBack: ScannerNotice.Other {
+        ScannerNotice.Other(title: "Back", action: goBack)
     }
 
     private func openFiles() {
@@ -73,6 +87,7 @@ struct ScannerScreen: View {
 @MainActor
 struct CameraStage: View {
     @ObservedObject var model: ScannerModel
+    let goBack: () -> Void
     let openFiles: () -> Void
 
     var body: some View {
@@ -97,6 +112,7 @@ struct CameraStage: View {
             VStack(spacing: 0) {
                 ScannerTopBar(
                     diagnosticsOn: model.showsDiagnostics,
+                    goBack: goBack,
                     openFiles: { openFiles() },
                     toggleDiagnostics: { model.toggleDiagnostics() }
                 )

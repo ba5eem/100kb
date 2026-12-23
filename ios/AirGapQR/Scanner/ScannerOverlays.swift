@@ -9,31 +9,56 @@ enum OverlayStyle {
     static let touchTarget: CGFloat = 44
 }
 
-/// The received files on the left, the diagnostics switch on the right.
+/// Opens the received files.
+@MainActor
+struct ReceivedFilesButton: View {
+    let openFiles: () -> Void
+
+    var body: some View {
+        Button(action: openFiles) {
+            Label("Received files", systemImage: "folder")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .frame(minHeight: OverlayStyle.touchTarget)
+                .background(OverlayStyle.background, in: Capsule())
+                .contentShape(Capsule())
+        }
+    }
+}
+
+/// The symbol on one of the round buttons at the top.
+@MainActor
+struct TopBarSymbol: View {
+    let name: String
+
+    var body: some View {
+        Image(systemName: name)
+            .font(.title3)
+            .frame(minWidth: OverlayStyle.touchTarget, minHeight: OverlayStyle.touchTarget)
+            .background(OverlayStyle.background, in: Circle())
+            .contentShape(Circle())
+    }
+}
+
+/// The way back and the received files on the left, the diagnostics switch on the right.
 @MainActor
 struct ScannerTopBar: View {
     let diagnosticsOn: Bool
+    let goBack: () -> Void
     let openFiles: () -> Void
     let toggleDiagnostics: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Button(action: openFiles) {
-                Label("Received files", systemImage: "folder")
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: OverlayStyle.touchTarget)
-                    .background(OverlayStyle.background, in: Capsule())
-                    .contentShape(Capsule())
+            Button(action: goBack) {
+                TopBarSymbol(name: "chevron.backward")
             }
+            .accessibilityLabel("Back")
+            ReceivedFilesButton(openFiles: openFiles)
             Spacer(minLength: 0)
             Button(action: toggleDiagnostics) {
-                Image(systemName: diagnosticsOn ? "info.circle.fill" : "info.circle")
-                    .font(.title3)
-                    .frame(minWidth: OverlayStyle.touchTarget, minHeight: OverlayStyle.touchTarget)
-                    .background(OverlayStyle.background, in: Circle())
-                    .contentShape(Circle())
+                TopBarSymbol(name: diagnosticsOn ? "info.circle.fill" : "info.circle")
             }
             .accessibilityLabel("Diagnostics")
             .accessibilityValue(diagnosticsOn ? "Shown" : "Hidden")

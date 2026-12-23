@@ -3,17 +3,8 @@ import AVFoundation
 import Combine
 import Foundation
 import UIKit
-import UniformTypeIdentifiers
 
-/// The one monotonic clock behind every `at:` argument of the receiver.
-enum ScanClock {
-    /// Seconds since boot, not counting sleep.
-    static func now() -> TimeInterval {
-        TimeInterval(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000
-    }
-}
-
-/// Owns the camera, the receiver and everything the screens show.
+/// The scanner for a moving code: owns the camera, the receiver and everything the screens show.
 ///
 /// Camera frames are decoded and fed to the receiver on the camera's own queues. This object only
 /// looks at the receiver's snapshot, ten times a second and whenever a transfer ends, and turns it
@@ -60,7 +51,6 @@ final class ScannerModel: ObservableObject {
     @Published private(set) var visionWarning: String?
     @Published private(set) var showsDiagnostics = false
     @Published private(set) var diagnostics = ""
-    @Published private(set) var didCopyText = false
     /// Counts finished and failed transfers; the screen plays a haptic when either changes.
     @Published private(set) var completedTransfers = 0
     @Published private(set) var failedTransfers = 0
@@ -121,7 +111,6 @@ final class ScannerModel: ObservableObject {
     private var isAdoptingCameraZoom = false
 
     private var ticker: Task<Void, Never>?
-    private var copyReset: Task<Void, Never>?
     private var searchingSince: TimeInterval?
     private var visionWarningAt: TimeInterval?
     private var nextDiagnosticsAt: TimeInterval = 0
@@ -129,12 +118,9 @@ final class ScannerModel: ObservableObject {
     private var smoothedRate: Double?
     private var announcedQuarter = 0
 
-    init() {
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        let directory = documents.appendingPathComponent("Received", isDirectory: true)
-        store = ReceivedFileStore(directory: directory)
-        library = ReceivedFilesModel(directory: directory)
+    init(library: ReceivedFilesModel) {
+        self.library = library
+        store = ReceivedFileStore(directory: library.directory)
     }
 
     // MARK: What the views tell
@@ -163,7 +149,7 @@ final class ScannerModel: ObservableObject {
         reconcile()
     }
 
-    /// A sheet covers the scanner: the camera pauses and the transfer keeps what it has.
+    /// A sheet or the other scanner covers this one: the camera pauses and the transfer keeps what it has.
     func setScannerCovered(_ covered: Bool) {
         isCovered = covered
         if !covered {
@@ -181,9 +167,6 @@ final class ScannerModel: ObservableObject {
         case .preparing, .scanning, .saving, .cameraDenied, .cameraUnavailable:
             return // the second tap of a double tap
         }
-        copyReset?.cancel()
-        copyReset = nil
-        didCopyText = false
         currentTransfer = nil
         smoothedRate = nil
         announcedQuarter = 0
@@ -205,30 +188,6 @@ final class ScannerModel: ObservableObject {
             nextDiagnosticsAt = 0
             refreshDiagnostics(snapshot: receiver.snapshot(at: now), now: now)
         }
-    }
-
-    /// Copies the received text. It stays on this iPhone: the pasteboard is told not to hand it to
-    /// the owner's other devices.
-    func copyReceivedText() {
-        guard case .completed(let result) = stage, let text = result.fullText else { return }
-        copyLocally(text)
-        didCopyText = true
-        announce("Text copied")
-        copyReset?.cancel()
-        copyReset = Task { [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: 2_000_000_000)
-            } catch {
-                return
-            }
-            self?.didCopyText = false
-        }
-    }
-
-    func copyHash() {
-        guard case .completed(let result) = stage else { return }
-        copyLocally(result.hashHex)
-        announce("SHA-256 copied")
     }
 
     // MARK: Camera
@@ -529,8 +488,8 @@ final class ScannerModel: ObservableObject {
             } catch {
                 return
             }
-            guard let self, self.screen == .result else { return }
-            self.announce(text)
+            guard self?.screen == .result else { return }
+            VoiceOver.announce(text)
         }
     }
 
@@ -539,7 +498,7 @@ final class ScannerModel: ObservableObject {
         stage = .failed(error.description)
         reconcile()
         failedTransfers += 1
-        announce("The transfer failed. \(error.description)")
+        VoiceOver.announce("The transfer failed. \(error.description)")
     }
 
     /// The user may have deleted the file just received from the list of received files.
@@ -563,24 +522,24 @@ final class ScannerModel: ObservableObject {
         }
     }
 
-    // MARK: VoiceOver and the pasteboard
+    // MARK: VoiceOver
 
     private func announceChange(from old: ScanStatus, to new: ScanStatus) {
         guard UIAccessibility.isVoiceOverRunning else { return }
         if new.kind != old.kind {
             switch new.kind {
             case .receiving:
-                announce(old.kind == .lostSight ? "Reading the code again" : "Code found. Receiving.")
+                VoiceOver.announce(old.kind == .lostSight ? "Reading the code again" : "Code found. Receiving.")
             case .lostSight:
-                announce("Lost sight of the code. Progress is kept.")
+                VoiceOver.announce("Lost sight of the code. Progress is kept.")
             case .newerSender:
-                announce("This code comes from a newer version of the sender. Update this app to receive it.")
+                VoiceOver.announce("This code comes from a newer version of the sender. Update this app to receive it.")
             case .tips:
-                announce("No code found yet. Tips are on the screen.")
+                VoiceOver.announce("No code found yet. Tips are on the screen.")
             case .alreadyReceived:
-                announce("This file has already arrived. Start the next transfer on the sender page.")
+                VoiceOver.announce("This file has already arrived. Start the next transfer on the sender page.")
             case .paused:
-                announce("The camera is paused.")
+                VoiceOver.announce("The camera is paused.")
             case .starting, .searching, .saving:
                 break
             }
@@ -590,19 +549,7 @@ final class ScannerModel: ObservableObject {
         let quarter = Int(new.fraction * 4)
         if quarter > announcedQuarter, quarter < 4 {
             announcedQuarter = quarter
-            announce("\(quarter * 25) percent")
+            VoiceOver.announce("\(quarter * 25) percent")
         }
-    }
-
-    private func announce(_ text: String) {
-        guard UIAccessibility.isVoiceOverRunning else { return }
-        UIAccessibility.post(notification: .announcement, argument: text)
-    }
-
-    private func copyLocally(_ text: String) {
-        UIPasteboard.general.setItems(
-            [[UTType.utf8PlainText.identifier: text]],
-            options: [.localOnly: true]
-        )
     }
 }

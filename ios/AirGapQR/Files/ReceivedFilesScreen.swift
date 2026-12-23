@@ -15,7 +15,7 @@ struct ReceivedFilesScreen: View {
                     ContentUnavailableView(
                         "No files yet",
                         systemImage: "tray",
-                        description: Text("Files you scan are kept here. The Files app shows them too, in On My iPhone, AirGap QR.")
+                        description: Text("Files you scan are kept here. The Files app shows them too, in On My iPhone, Lux.")
                     )
                 } else {
                     fileList

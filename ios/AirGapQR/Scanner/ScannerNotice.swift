@@ -11,6 +11,14 @@ struct ScannerNotice: View {
     let actionTitle: String
     let action: () -> Void
     let openFiles: () -> Void
+    /// What else can be done from here.
+    var others: [Other] = []
+
+    struct Other: Identifiable {
+        let title: String
+        let action: () -> Void
+        var id: String { title }
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -36,6 +44,10 @@ struct ScannerNotice: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .padding(.top, 12)
+                    ForEach(others) { other in
+                        Button(other.title, action: other.action)
+                            .controlSize(.large)
+                    }
                     Button("Received files", action: openFiles)
                         .controlSize(.large)
                 }
@@ -53,18 +65,21 @@ struct ScannerNotice: View {
 /// The user said no to the camera, or a device policy did.
 @MainActor
 struct CameraAccessNotice: View {
+    var advice = "In Settings, turn on Camera for Lux."
     let openFiles: () -> Void
+    var others: [ScannerNotice.Other] = []
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         ScannerNotice(
             symbol: "camera.fill",
             title: "Camera access is off",
-            message: "AirGap QR reads the code with the camera. Nothing it sees leaves this iPhone.",
-            advice: "In Settings, turn on Camera for AirGap QR.",
+            message: "Lux reads the other screen with the camera. Nothing it sees leaves this iPhone.",
+            advice: advice,
             actionTitle: "Open Settings",
             action: { openSettings() },
-            openFiles: openFiles
+            openFiles: openFiles,
+            others: others
         )
     }
 

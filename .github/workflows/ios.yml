@@ -1,9 +1,9 @@
-# Xcode compiles the app for a phone and for the iOS Simulator, then the app itself receives a file in the
-# Simulator: a transfer filmed by the simulated camera takes the place of the lens, everything behind it is
-# the real app. This needs a Mac, so it runs on a macOS runner.
+# Xcode compiles the app for a phone and for the iOS Simulator, then the app itself receives two files in the
+# Simulator: a Lux picture and a moving code, filmed by simulated cameras, take the place of the lens, everything
+# behind it is the real app. This needs a Mac, so it runs on a macOS runner.
 #
 # macOS runners are free on a public repository and dear on a private one, where this workflow does nothing. It only
-# runs when the app, its package or its project change, and a newer push cancels an older run.
+# runs when the app, its packages, its project or the Lux film change, and a newer push cancels an older run.
 # It reacts to `push`, not `pull_request`: a pull request's path filter looks at everything the pull request
 # has changed so far, so every later push would run it again.
 
@@ -15,6 +15,12 @@ on:
     branches: ["**"] # a pushed tag would run this whatever has changed
     paths:
       - "ios/**"
+      - "still/Package.swift"
+      - "still/core/**"
+      - "still/js/**"
+      - "still/sim/*.py"
+      - "still/sim/draw.mjs"
+      - "still/swift/**"
       - "tools/gen_xcodeproj.rb"
       - "tools/sim/simulator-check.sh"
       - ".github/workflows/ios.yml"
@@ -28,7 +34,7 @@ concurrency:
 
 jobs:
   app:
-    name: The app builds and receives a file
+    name: The app builds and receives two files
     if: ${{ !github.event.repository.private }}
     runs-on: macos-26
     timeout-minutes: 30
@@ -56,7 +62,7 @@ jobs:
       - name: Package it for installing with your own Apple ID
         run: |
           APP="$RUNNER_TEMP/build/Build/Products/Release-iphoneos/AirGapQR.app"
-          for key in NSCameraUsageDescription CFBundleIdentifier MinimumOSVersion UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
+          for key in CFBundleDisplayName NSCameraUsageDescription CFBundleIdentifier MinimumOSVersion UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
             value=$(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Info.plist") # on its own, so that a missing key stops the job
             echo "$key: $value"
           done
@@ -80,19 +86,27 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/logs/simulator.log" | { grep -E "error:|warning:|^\*\* |^note: " || true; }
           grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/logs/simulator.log"
 
-      - name: Film a transfer of the 100 KiB sample
+      - name: Film a Lux picture and a moving code, 100 KiB each
         run: |
           npm ci --ignore-scripts
-          python -m pip install --quiet numpy opencv-python-headless
+          python -m pip install --quiet -r still/sim/requirements.txt
+          node still/sim/draw.mjs --test-file "$RUNNER_TEMP/picture"
+          python still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/films/picture" \
+            --preset quad --shots 3 --frame 4032x3024
+          python still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/films/too-small" --scale 1.8 --frame 4032x3024
           node tools/sim/render-frames.mjs --out "$RUNNER_TEMP/screens" --name sample-100KiB.bin --count 140
-          python tools/sim/camera.py "$RUNNER_TEMP/screens" --record "$RUNNER_TEMP/film" --sensor 1920x1080 \
+          python tools/sim/camera.py "$RUNNER_TEMP/screens" --record "$RUNNER_TEMP/films/moving-code" --sensor 1920x1080 \
             --fps 30 --late-ms 700 --limit-seconds 10 --no-read
 
-      - name: The app receives it in the Simulator
+      - name: The app reads both in the Simulator
         run: |
           tools/sim/simulator-check.sh "$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/AirGapQR.app" \
-            "$RUNNER_TEMP/film" sample-100KiB.bin a1a6877913a6d079a573252cc2e08ef282587c0a91c83f32f124024bf9ab3816 \
-            "$RUNNER_TEMP/screenshots"
+            "$RUNNER_TEMP/screenshots" \
+            "$RUNNER_TEMP/films/picture" test-100KiB.bin "$CONTENT" \
+            "$RUNNER_TEMP/films/moving-code" sample-100KiB.bin "$CONTENT" \
+            "$RUNNER_TEMP/films/too-small"
+        env:
+          CONTENT: a1a6877913a6d079a573252cc2e08ef282587c0a91c83f32f124024bf9ab3816 # the SHA-256 of what is in both
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

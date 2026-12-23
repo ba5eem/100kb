@@ -25,12 +25,14 @@ end
 
 module AirGapQRProject
   NAME    = 'AirGapQR' # the target, its product, the scheme and the source folder
-  PACKAGE = 'AGQRKit'  # the local Swift package in ios/AGQRKit and its library product
   IOS     = File.expand_path('../ios', __dir__)
   SOURCES = File.join(IOS, NAME)
   PROJECT = File.join(IOS, "#{NAME}.xcodeproj")
   SCHEME  = "xcshareddata/xcschemes/#{NAME}.xcscheme"
   OUTPUTS = ['project.pbxproj', 'project.xcworkspace/contents.xcworkspacedata', SCHEME].freeze
+
+  # The local Swift packages, by their folder as seen from ios/, and the library that the app takes from each.
+  PACKAGES = { 'AGQRKit' => 'AGQRKit', '../still' => 'Lux' }.freeze
 
   # What a file under ios/AirGapQR becomes, by extension: [build phase, Xcode's name for the file type].
   # A file with any other extension only gets a reference: Xcode lists it and does not build it.
@@ -135,11 +137,11 @@ module AirGapQRProject
       'ENABLE_PREVIEWS' => 'YES',
       'GENERATE_INFOPLIST_FILE' => 'YES',
       'INFOPLIST_FILE' => "#{NAME}/Info.plist",
-      'INFOPLIST_KEY_CFBundleDisplayName' => 'AirGap QR',
+      'INFOPLIST_KEY_CFBundleDisplayName' => 'Lux',
       # With UIFileSharingEnabled, this is what makes the received files appear in the Files app.
       'INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace' => 'YES',
       'INFOPLIST_KEY_NSCameraUsageDescription' =>
-        'AirGap QR uses the camera to read the animated QR code that carries your file. Nothing leaves the phone.',
+        'Lux uses the camera to read the picture on the other screen that carries your file. Nothing leaves this iPhone.',
       'INFOPLIST_KEY_UIApplicationSceneManifest_Generation' => 'YES',
       'INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents' => 'YES',
       'INFOPLIST_KEY_UILaunchScreen_Generation' => 'YES',
@@ -221,17 +223,19 @@ module AirGapQRProject
     files = {}
     add_folder(project, group, SOURCES, phases, files)
 
-    # The local package, as Xcode 15 records "Add Package Dependencies > Add Local": relative to ios/.
-    package = project.new(Obj::XCLocalSwiftPackageReference)
-    package.relative_path = PACKAGE
-    root.package_references << package
-    product = project.new(Obj::XCSwiftPackageProductDependency)
-    product.product_name = PACKAGE
-    product.package = package
-    target.package_product_dependencies << product
-    link = project.new(Obj::PBXBuildFile)
-    link.product_ref = product
-    phases[:frameworks].files << link
+    # The local packages, as Xcode 15 records "Add Package Dependencies > Add Local": relative to ios/.
+    PACKAGES.each do |folder, library|
+      package = project.new(Obj::XCLocalSwiftPackageReference)
+      package.relative_path = folder
+      root.package_references << package
+      product = project.new(Obj::XCSwiftPackageProductDependency)
+      product.product_name = library
+      product.package = package
+      target.package_product_dependencies << product
+      link = project.new(Obj::PBXBuildFile)
+      link.product_ref = product
+      phases[:frameworks].files << link
+    end
 
     root.development_region = 'en'
     root.known_regions = %w[en Base]
@@ -274,7 +278,7 @@ module AirGapQRProject
 
   # Reads the written project back and stops unless it is one Xcode can open and build: every object is
   # reachable and every file or group sits in exactly one group (Xcode refuses a project that breaks
-  # this), the build phases hold exactly the files found on disk, the settings and the package link came
+  # this), the build phases hold exactly the files found on disk, the settings and the packages came
   # through, the scheme points at the target, and the files the settings name are there and readable.
   def verify!(project_path, files)
     problems = []
@@ -324,12 +328,17 @@ module AirGapQRProject
       end
     end
 
-    linked = target.frameworks_build_phase.files.map { |file| file.product_ref && file.product_ref.package.relative_path }
-    problems << "the target links #{linked} instead of the package #{PACKAGE}" unless
-      linked == [PACKAGE] && target.package_product_dependencies.map(&:product_name) == [PACKAGE]
-    manifest = File.join(IOS, PACKAGE, 'Package.swift')
-    problems << "ios/#{PACKAGE}/Package.swift has no library called #{PACKAGE}" unless
-      File.file?(manifest) && File.binread(manifest) =~ /\.library\(\s*name:\s*"#{PACKAGE}"/
+    linked = target.frameworks_build_phase.files.map do |file|
+      file.product_ref && [file.product_ref.package.relative_path, file.product_ref.product_name]
+    end
+    problems << "the target links #{linked} instead of #{PACKAGES.to_a}" unless
+      linked == PACKAGES.to_a && target.package_product_dependencies.map(&:product_name) == PACKAGES.values &&
+      project.root_object.package_references.map(&:relative_path) == PACKAGES.keys
+    PACKAGES.each do |folder, library|
+      manifest = File.join(IOS, folder, 'Package.swift')
+      problems << "#{manifest} has no library called #{library}" unless
+        File.file?(manifest) && File.binread(manifest) =~ /\.library\(\s*name:\s*"#{library}"/
+    end
 
     project.build_configurations.each do |configuration|
       problems << "project settings (#{configuration.name}) changed on the way" unless

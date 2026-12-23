@@ -16,7 +16,7 @@ struct ScanStatistics: Equatable, Sendable {
 
 /// Hands one pixel buffer to one worker. `CVPixelBuffer` is not `Sendable`; this is safe because only that
 /// worker takes the buffer out again. Taking it empties the box, so the worker decides when the buffer goes.
-private final class PixelBufferBox: @unchecked Sendable {
+final class PixelBufferBox: @unchecked Sendable {
     private var pixelBuffer: CVPixelBuffer?
 
     init(_ pixelBuffer: CVPixelBuffer) {

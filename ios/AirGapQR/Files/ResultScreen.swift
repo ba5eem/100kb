@@ -1,13 +1,18 @@
 import QuickLook
 import SwiftUI
 
-/// A finished transfer: the file, the hash to compare with the sender's screen, and what to do next.
+/// A file that has arrived: the hash to compare with the sender's screen, and what to do next.
 @MainActor
 struct ResultScreen: View {
-    @ObservedObject var model: ScannerModel
     let result: TransferResult
+    /// Stands beside "Scan another file".
+    let symbol: String
+    let scanAnother: () -> Void
     let openFiles: () -> Void
+    /// Back to the scanner the app opens with; nil when this is that one.
+    var goBack: (() -> Void)?
     @State private var previewURL: URL?
+    @State private var didCopyText = false
 
     var body: some View {
         NavigationStack {
@@ -21,6 +26,13 @@ struct ResultScreen: View {
             }
             .navigationTitle(result.isStored ? "File received" : "File not saved")
             .toolbar {
+                if let goBack {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(action: goBack) {
+                            Label("Back", systemImage: "chevron.backward")
+                        }
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: openFiles) {
                         Label("Received files", systemImage: "folder")
@@ -28,10 +40,8 @@ struct ResultScreen: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button {
-                    model.scanAnother()
-                } label: {
-                    Label("Scan another file", systemImage: "qrcode.viewfinder")
+                Button(action: scanAnother) {
+                    Label("Scan another file", systemImage: symbol)
                         .frame(maxWidth: .infinity)
                         // The accent colour is light in dark mode, where the button's usual white would not show.
                         .foregroundStyle(Color(uiColor: .systemBackground))
@@ -43,6 +53,15 @@ struct ResultScreen: View {
                 .background(.bar)
             }
             .quickLookPreview($previewURL)
+        }
+        .task(id: didCopyText) {
+            guard didCopyText else { return }
+            do {
+                try await Task.sleep(nanoseconds: 2_000_000_000)
+            } catch {
+                return
+            }
+            didCopyText = false
         }
     }
 
@@ -77,7 +96,8 @@ struct ResultScreen: View {
                 .accessibilityLabel("SHA-256")
                 .accessibilityValue(result.hashSpoken)
             Button {
-                model.copyHash()
+                Clipboard.copy(result.hashHex)
+                VoiceOver.announce("SHA-256 copied")
             } label: {
                 Label("Copy SHA-256", systemImage: "doc.on.doc")
             }
@@ -107,9 +127,9 @@ struct ResultScreen: View {
                 .font(.callout)
                 .textSelection(.enabled)
             Button {
-                model.copyReceivedText()
+                copyText()
             } label: {
-                Label(model.didCopyText ? "Copied" : "Copy text", systemImage: model.didCopyText ? "checkmark" : "doc.on.doc")
+                Label(didCopyText ? "Copied" : "Copy text", systemImage: didCopyText ? "checkmark" : "doc.on.doc")
             }
         } header: {
             Text("Text")
@@ -118,6 +138,13 @@ struct ResultScreen: View {
                 Text("Only the beginning is shown. Copy text copies all of it.")
             }
         }
+    }
+
+    private func copyText() {
+        guard let text = result.fullText else { return }
+        Clipboard.copy(text)
+        didCopyText = true
+        VoiceOver.announce("Text copied")
     }
 
     private var detailSection: some View {
