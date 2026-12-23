@@ -20,14 +20,15 @@ cv2.setNumThreads(1)
 
 
 def in_frame(brightness, colour, width, height, rng):
-    """Puts the frame around the picture into a whole camera frame: the light grey page, the edge of the screen, a dark room."""
+    """Puts the frame around the picture into a whole camera frame: the grey page, the edge of the screen, a dark room."""
     y = np.full((height, width), 34, np.float32)
     n = brightness.shape[0]
+    page = np.median(brightness[:4])
     x0, y0 = ((width - n) // 4 * 2, (height - n) // 4 * 2)
     if x0 < 0 or y0 < 0:
         raise SystemExit(f'the picture takes {n} pixels and does not fit into {width} x {height}')
     pad = min(n // 6, x0, y0) if min(x0, y0) > 0 else 0
-    y[max(0, y0 - pad):y0 + n + pad, max(0, x0 - 2 * pad):x0 + n + 2 * pad] = 150
+    y[max(0, y0 - pad):y0 + n + pad, max(0, x0 - 2 * pad):x0 + n + 2 * pad] = page
     y = cv2.GaussianBlur(y, (0, 0), 3) + rng.normal(0, 1.2, y.shape)
     y = np.round(np.clip(y, 0, 255)).astype(np.uint8)
     c = np.full((height // 2, width // 2, 2), 128, np.uint8)

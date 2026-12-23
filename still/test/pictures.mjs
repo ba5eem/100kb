@@ -1,9 +1,10 @@
-// Pictures for the tests: content, its picture, and photos of it that are perfect.
+// Pictures for the tests: content, its picture, and photos of it that are perfect, or perfect but blurred.
 
+import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { CLASSES, SIDE, drawPicture } from '../js/lux.js';
-import { StillReader } from '../js/reader.js';
+import { ADDED, StillReader } from '../js/reader.js';
 
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export const newReader = () => StillReader.create(readFileSync(new URL('../core/lux.wasm', import.meta.url)));
@@ -68,4 +69,77 @@ export function planes({ data, width, height }, { format = 'NV12', bt601 = false
     ? [{ offset: 0, stride: width }, { offset: c, stride: 2 * w2 }]
     : [{ offset: 0, stride: width }, { offset: c, stride: w2 }, { offset: c + w2 * h2, stride: w2 }];
   return { data: out, frame: { format, width, height, layout, bt601, limited } };
+}
+
+/** The same photo out of focus: `sigma` pixels of blur, in light as a lens does it, not in brightness values. */
+export function blurred({ data, width, height }, sigma) {
+  const reach = Math.ceil(3 * sigma);
+  const weights = Array.from({ length: 2 * reach + 1 }, (_, i) => Math.exp(-((i - reach) ** 2) / (2 * sigma * sigma)));
+  const total = weights.reduce((a, b) => a + b);
+  const light = Float32Array.from({ length: 256 }, (_, v) => (v / 255) ** 2.2);
+  let plane = new Float32Array(width * height * 3);
+  for (let i = 0; i < width * height; i++) for (let c = 0; c < 3; c++) plane[3 * i + c] = light[data[4 * i + c]];
+  for (const [step, length, lines, next] of [[3, width, height, 3 * width], [3 * width, height, width, 3]]) {
+    const out = new Float32Array(plane.length);
+    for (let line = 0; line < lines; line++) {
+      for (let i = 0; i < length; i++) {
+        for (let k = -reach; k <= reach; k++) {
+          const from = line * next + Math.max(0, Math.min(length - 1, i + k)) * step;
+          const w = weights[k + reach] / total;
+          const to = line * next + i * step;
+          out[to] += w * plane[from];
+          out[to + 1] += w * plane[from + 1];
+          out[to + 2] += w * plane[from + 2];
+        }
+      }
+    }
+    plane = out;
+  }
+  const out = new Uint8ClampedArray(data.length).fill(255);
+  for (let i = 0; i < width * height; i++) for (let c = 0; c < 3; c++) out[4 * i + c] = 255 * plane[3 * i + c] ** (1 / 2.2);
+  return { data: out, width, height };
+}
+
+/** The same photo with something on the screen: `spots` round spots of any colour, `radius` pixels wide, always at the same places. */
+export function spotted({ data, width, height }, { spots = 60, radius = 4 } = {}) {
+  const out = Uint8ClampedArray.from(data);
+  const at = testBytes(5 * spots, 99);
+  for (let n = 0; n < spots; n++) {
+    const [across, down, ...colour] = at.subarray(5 * n, 5 * n + 5);
+    const [x, y] = [Math.round((width * across) / 256), Math.round((height * down) / 256)];
+    for (let j = Math.max(0, y - radius); j <= Math.min(height - 1, y + radius); j++) {
+      for (let i = Math.max(0, x - radius); i <= Math.min(width - 1, x + radius); i++) {
+        if (Math.hypot(i - x, j - y) <= radius) out.set(colour, 4 * (j * width + i));
+      }
+    }
+  }
+  return { data: out, width, height };
+}
+
+/** The same photo somewhere in a larger one, as in a screenshot of a whole page. */
+export function within({ data, width, height }, { width: across, height: down, x, y }) {
+  const out = new Uint8ClampedArray(across * down * 4).fill(255);
+  for (let row = 0; row < height; row++) out.set(data.subarray(4 * width * row, 4 * width * (row + 1)), 4 * ((y + row) * across + x));
+  return { data: out, width: across, height: down };
+}
+
+/** The content comes back out of screenshots and of a camera frame. */
+export function comesBack(reader, classIndex) {
+  const shots = [
+    ['1 pixel per module', photo(classIndex, { scale: 1 })],
+    ['3 pixels per module on white', photo(classIndex, { scale: 3, background: [255, 255, 255] })],
+  ];
+  for (const [name, { data, width, height }] of shots) {
+    reader.reset();
+    assert.equal(reader.addRgba(data, width, height), ADDED, name);
+    assert.equal(reader.solve(), true, name);
+    assert.equal(reader.info.classIndex, classIndex, name);
+    assert.equal(sha256(reader.payload()), sha256(testPayload(classIndex)), name);
+  }
+  const variant = [{ format: 'NV12' }, { format: 'I420' }, { format: 'NV12', bt601: true }, { format: 'I420', limited: true }][classIndex % 4];
+  const { data, frame } = planes(photo(classIndex, { scale: 3 }), variant);
+  reader.reset();
+  assert.equal(reader.addPlanes(data, frame), ADDED);
+  assert.equal(reader.solve(), true);
+  assert.equal(sha256(reader.payload()), sha256(testPayload(classIndex)));
 }

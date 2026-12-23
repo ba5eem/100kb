@@ -54,7 +54,8 @@ function layout() {
         fixed.push([at, ring < 6 || (ring > 10 && ring < 14) ? 0 : 255]);
       } else if (u === 0 || v === 0) {
         fixed.push([at, 255]);
-      } else if (x % 6 === 3 && y % 6 === 3 && !(u < 24 && v < 24)) {
+      } else if (x % 6 === 3 + (Math.floor(y / 6) % 2) && y % 6 === 3 + (Math.floor(x / 6) % 2) && !(u < 24 && v < 24)) {
+        // in odd and even rows and columns equally often
         reference.push(at);
       } else {
         data[n++] = at;

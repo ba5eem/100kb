@@ -3,6 +3,7 @@
 Physics first: the light of the screen's red, green and blue dots, the lens, the view at an angle, the sensor with its colour mosaic and
 its noise. Then what a phone makes of it: colours, noise reduction, tone curve, sharpening, and colour at half the resolution. All blur is
 given in camera pixels. The values in PRESETS span what is known about iPhones; no measurement of a real one with this picture exists.
+'film' and 'album' lose as much colour as was measured in videos and photos that iPhones took of other colourful codes on screens.
 """
 
 import cv2
@@ -23,7 +24,11 @@ PRESETS = {
     'soft': dict(scale=4.2, lens=2.4),  # not quite in focus
     'dim': dict(scale=4.2, lens=1.4, full_well=1500, exposure=0.35),
     'corner': dict(scale=4.2, lens=0.9, corner=2.6),  # sharp in the middle, soft towards one corner
-    'phone': dict(scale=4.0, screen='oled', ratio=3),  # shown by another phone
+    'phone': dict(scale=4.0, screen='oled', ratio=3, flicker=dict(depth=0.15, share=0.2, period=520, shutter=800)),  # shown by another phone
+    'film': dict(scale=5.2, image=dict(tone=0.4, local=0.15, noise_reduction=0.8, sharpen=0.5, sharpen_sigma=1.4, noise=1.5,
+                                       colour_blur=(1.5, 1.8), colour_noise=11, grain=1.5, suppress=0.4, moire=8)),
+    'album': dict(scale=6.6, image=dict(tone=0.5, local=0.2, noise_reduction=0.8, sharpen=0.5, sharpen_sigma=1.4, noise=1.5,
+                                        colour_blur=(2.44, 2.94), colour_noise=11, grain=1.8, suppress=0.4, moire=8)),
 }
 
 
@@ -107,11 +112,23 @@ def blur(planes, scale, lens=0.6, defocus=0.6):
     return out
 
 
-def expose(planes, gx, gy, full_well=6000, exposure=0.5, read_noise=3, quad=False, around=0.05, seed=1):
-    """The mosaic of raw colours, 0..1. exposure: the share of the full well (in electrons) that white fills."""
+def flicker_bands(rows, phase, depth, share, period, shutter):
+    """How bright each row of the camera is when the light of the screen dips again and again: the rows are exposed one after the other, and
+    none of them long enough to see the average. depth: how much light a dip takes; share: how much of the time it takes; period, shutter:
+    time from dip to dip, and time that a row is exposed, both in rows."""
+    start = np.arange(rows) + phase * period
+    lost = lambda t: np.floor(t / period) * share * period + np.minimum(t % period, share * period)  # time within dips until t
+    light = 1 - depth * (lost(start + shutter) - lost(start)) / shutter
+    return (light / (1 - depth * share)).astype(np.float32)
+
+
+def expose(planes, gx, gy, full_well=6000, exposure=0.5, read_noise=3, quad=False, around=0.46, flicker=None, seed=1):
+    """The mosaic of raw colours, 0..1. exposure: the share of the full well (in electrons) that white fills; flicker: see flicker_bands."""
     rng = np.random.default_rng(seed)
     at = (gx * SAMPLES - 0.5, gy * SAMPLES - 0.5)
     light = np.stack([cv2.remap(p, *at, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=around) for p in planes], -1)
+    if flicker:
+        light *= flicker_bands(len(light), np.random.default_rng(seed + 1).uniform(), **flicker)[:, None, None]
     raw = light @ CROSSTALK.T
     y, x = np.mgrid[0:gx.shape[0], 0:gx.shape[1]]
     if quad:
@@ -134,8 +151,13 @@ def fill_colours(mosaic, colour, quad=False):
     return cv2.demosaicing(np.clip(mosaic * 65535, 0, 65535).astype(np.uint16), cv2.COLOR_BayerBG2RGB_EA).astype(np.float32) / 65535
 
 
-def develop(rgb, exposure=0.5, target=0.5, noise_reduction=0.5, sharpen=0.6, sharpen_sigma=1.2, tone=0.25, local=0.08, seed=2):
-    """What the phone makes of the raw colours. Returns brightness, and Cb and Cr at half the size (BT.601, full range), 8 bits."""
+def develop(rgb, exposure=0.5, target=0.5, noise_reduction=0.5, sharpen=0.6, sharpen_sigma=1.2, tone=0.25, local=0.08, noise=0,
+            colour_blur=None, colour_noise=0, grain=1.2, suppress=0, moire=0, seed=2):
+    """What the phone makes of the raw colours. Returns brightness, and Cb and Cr at half the size (BT.601, full range), 8 bits.
+
+    noise, colour_noise: added to brightness and to colour, in steps of 1/255; grain: how coarse the latter is. colour_blur: sigma of Cb and
+    of Cr, everything together, in camera pixels; without it colour is blurred as noise_reduction says. suppress: how much of the colour
+    goes at sharp edges. moire: a pattern of false colours, in steps of 1/255, that is another one in every photo."""
     rng = np.random.default_rng(seed)
     matrix = 0.85 * np.linalg.inv(CROSSTALK) + 0.15 * np.eye(3)  # not quite the inverse, as in any camera
     x = np.clip(rgb @ matrix.T.astype(np.float32), 0, None) / exposure * target
@@ -146,13 +168,30 @@ def develop(rgb, exposure=0.5, target=0.5, noise_reduction=0.5, sharpen=0.6, sha
     y = np.clip(to_srgb(np.clip(x, 0, 1.2)), 0, 1)
     y = y + tone * (y * y * (3 - 2 * y) - y)
     ycc = cv2.cvtColor(y.astype(np.float32), cv2.COLOR_RGB2YCrCb)
+    if suppress:
+        slope = np.hypot(cv2.Sobel(ycc[..., 0], -1, 1, 0), cv2.Sobel(ycc[..., 0], -1, 0, 1)) / 8
+        ycc[..., 1:] = 0.5 + (ycc[..., 1:] - 0.5) * (1 - suppress * np.clip(slope / 0.12, 0, 1))[..., None]
     if noise_reduction:
         ycc[..., 0] = cv2.bilateralFilter(ycc[..., 0], 5, 0.04 * noise_reduction, 1.0)
-        for c in (1, 2):
-            ycc[..., c] = cv2.GaussianBlur(ycc[..., c], (0, 0), 0.4 + 0.9 * noise_reduction)
+    for c in (1, 2):
+        sigma = 0.4 + 0.9 * noise_reduction if noise_reduction else 0
+        if colour_blur:  # filling in the colours and halving the size have blurred by about 0.7 and 0.58 pixels
+            sigma = np.sqrt(max(0.1, colour_blur[2 - c] ** 2 - 0.7 ** 2 - 0.58 ** 2))
+        if sigma:
+            ycc[..., c] = cv2.GaussianBlur(ycc[..., c], (0, 0), sigma)
+        if colour_noise:
+            grains = cv2.GaussianBlur(rng.normal(0, 1, (h, w)).astype(np.float32), (0, 0), grain)
+            ycc[..., c] += grains / grains.std() * colour_noise / 255
+    if moire:
+        v, u = np.mgrid[0:h, 0:w].astype(np.float32)
+        waves = np.sin(2 * np.pi * (u / 23 + v / 60) + rng.uniform(0, 6)) * moire / 255
+        ycc[..., 2] += waves
+        ycc[..., 1] -= 0.8 * waves
     if sharpen:
         soft = cv2.GaussianBlur(ycc[..., 0], (0, 0), sharpen_sigma)
         ycc[..., 0] = np.clip(ycc[..., 0] + np.clip(sharpen * (ycc[..., 0] - soft), -0.18, 0.18), 0, 1)
+    if noise:
+        ycc[..., 0] += rng.normal(0, noise / 255, (h, w))
     byte = lambda plane: np.round(np.clip(plane, 0, 1) * 255).astype(np.uint8)
     half = lambda c: byte(cv2.resize(ycc[..., c], (w // 2, h // 2), interpolation=cv2.INTER_AREA))
     return byte(ycc[..., 0]), np.dstack([half(2), half(1)])

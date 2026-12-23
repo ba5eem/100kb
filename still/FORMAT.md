@@ -6,7 +6,7 @@ type and SHA-256. It is made for screens, not for paper, and it is not a QR code
 It works like a radio signal rather than like a barcode. Every pixel ("module") shows one of 8 levels of light in each of red, green and blue:
 9 bits. No camera sees single modules that sharply; it sees each one mixed with its neighbours, its colours mixed with each other, and noise on
 top. So the reader does not look at modules one by one. It learns from 3,905 reference modules what this camera does to this screen, undoes it,
-works out how likely each level is, adds up several photos if one is not enough, and leaves the rest to a long error-correcting code, which
+works out how likely each colour is, adds up several photos if one is not enough, and leaves the rest to a long error-correcting code, which
 needs 5.96 of the 9 bits.
 
 Content that is smaller, or gets smaller by compression, goes into a picture with fewer levels or more check bits. That one is much easier to read.
@@ -43,10 +43,14 @@ A sender compresses the content with raw DEFLATE when that makes it shorter.
 1. **Corner marks**, `u < 18` and `v < 18`. With `a = max(|2u − 17|, |2v − 17|)`: black where `a < 6` or `10 < a < 14`, else white. Each corner has
    the same square ring with a square core, 14 modules wide.
 2. **Frame**, `u = 0` or `v = 0`: white.
-3. **Reference modules**, `x mod 6 = 3` and `y mod 6 = 3`, but not where `u < 24` and `v < 24`: 3,905 modules with known colours.
+3. **Reference modules**, `x mod 6 = 3 + (floor(y / 6) mod 2)` and `y mod 6 = 3 + (floor(x / 6) mod 2)`, but not where `u < 24` and `v < 24`: 3,905
+   modules with known colours, one in each square of 6 × 6. They lie in odd and even rows and columns equally often. This matters: on phone screens
+   the red and blue dots change places from one pixel to the next, and cameras store colour for every second row and column only. Reference
+   modules in odd rows alone would teach the reader the wrong thing about the even ones.
 4. **Data modules**, all others: 137,823, numbered row by row.
 
-The rest of the screen around the picture does not matter; plain and dark is best.
+What is around the picture on the screen is not part of the format. Best is a plain grey with about the picture's own average light, sRGB 181, 181, 181:
+then the camera, which sets its brightness by the whole view and often region by region, has nothing to correct.
 
 ### Levels
 
@@ -97,15 +101,20 @@ theoretical least. `node still/graphs/build-tables.mjs` turns them into the tabl
 
 Nothing here is prescribed; this is what [core/](core) does.
 
-1. Find the four corner marks. They are alike: which way up the picture is, and its class, follow from the reference modules near the corners.
+1. Find the four corner marks, at several thresholds, because a blurred mark shows only close to the average brightness. The marks are alike: which
+   way up the picture is, and its class, follow from the reference modules near the corners.
 2. Lay an elastic grid over the photo: the view from the four corners, then smooth bends until the reference modules fit, region by region.
 3. Sample each module at 3 × 3 places, even out local light, and add the photo to the sum of all photos so far, shifted to fit to about 0.01 module.
-   The photo is taken as the camera delivers it, brightness and colour planes apart: a conversion to RGB cuts off colours that no screen can show,
-   and with them information about the fine details.
+   Sharper photos count more. The photo is taken as the camera delivers it, brightness and colour planes apart: a conversion to RGB cuts off colours
+   that no screen can show, and with them information about the fine details.
 4. Learn a filter: from the light around a module, its square, and what the 24 neighbours most probably show, to the light of the module itself. The
-   reference modules teach it, and with less weight all other modules. Repeat, because each round knows the neighbours better.
-5. Measure in 81 regions where each level lies and how much it scatters. That gives a probability for every bit.
-6. Correct errors (belief propagation, layer by layer). If that does not get through, feed what it has learned back into step 4.
+   reference modules teach it, and with little weight all other modules. The light of a reference module itself comes from a filter that has learned
+   without it: otherwise it would look better than its neighbours do, and the reader would think too well of itself. Repeat, because each round
+   knows the neighbours better, but stop when little is gained: from then on the filter would only confirm its own guesses.
+5. Work out how likely every level is. Where the levels lie follows from a curve through the reference modules and from the data themselves, how much
+   they scatter from the reference modules alone, for each of 81 regions. Red, green and blue of a module are judged together: cameras keep brightness
+   better than colour, so when red comes out too dark, green is often too bright, and only the three together tell which of the 512 colours it was.
+6. Correct errors (belief propagation, layer by layer). If that does not get through, what it has learned about each bit goes back into steps 4 and 5.
 
 ## Test vectors
 
