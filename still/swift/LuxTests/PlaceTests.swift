@@ -117,6 +117,47 @@ final class PlaceTests: XCTestCase {
         XCTAssertTrue(reader.payload == testPayload(5))
     }
 
+    /// What they contain can be read from them, so they must not hold the file that came before.
+    func testTestPicturesShowNothingOfThePictureBefore() throws {
+        let scan = PictureScan(), reader = LuxReader.shared
+        let content = testBytes(3000, seed: 7), nothing = TestPhoto(empty: 300, 400)
+        let picture = TestPhoto(5, payload: packed(Envelope.build(content: content, name: "a", mediaType: ""), classIndex: 5))
+        func film(_ photo: TestPhoto, at now: Double) -> ScanReport {
+            reader.queue.sync {
+                let report = photo.withPlanes(.nv12, bt601: true) { scan.add($0, at: now) }
+                return scan.solve() ?? report
+            }
+        }
+        func outcomes() throws -> [String] {
+            struct Shots: Decodable { struct Shot: Decodable { let outcome: String }; let shots: [Shot] }
+            guard let archive = try reader.queue.sync(execute: { try scan.testPictures(report: Data()) }) else { return [] }
+            return try JSONDecoder().decode(Shots.self, from: Data(XCTUnwrap(unpack(archive).files["shots.json"]))).shots.map(\.outcome)
+        }
+        XCTAssertNotNil(film(picture, at: 0).ending)
+        reader.queue.sync { scan.begin(after: SHA256.hash(content)) }
+        XCTAssertEqual(try outcomes(), [])
+        // It is still in view for a while, and then it is not.
+        for now in [1.0, 1.5, 2] { XCTAssertTrue(film(picture, at: now).isRepeat) }
+        for now in [2.5, 3.5, 4.5, 5.5, 6.5] { _ = film(nothing, at: now) }
+        XCTAssertEqual(try outcomes(), ["nothing", "nothing"])
+    }
+
+    /// A file that is too large to be sent on is of no use to anybody.
+    func testTheNewestTestPicturesArePackedAsLongAsTheyFit() throws {
+        var pictures = TestPictures()
+        for time in 1...4 {
+            let frame = try XCTUnwrap(StoredFrame(bytes: [UInt8](repeating: UInt8(time), count: 96), width: 8, height: 8, coding: ColourCoding(bt601: true, limited: false)))
+            var info = LuxInfo()
+            info.outcome = .added
+            pictures.keep(.init(frame: frame, info: info, area: PhotoArea(x: 0, y: 0, width: 8, height: 8), look: nil, settings: [:], time: Double(time)))
+        }
+        for (largest, times) in [(4 * 96, [1, 2, 3, 4]), (4 * 96 - 1, [2, 3, 4]), (2 * 96, [3, 4]), (10, [4])] {
+            pictures.largest = largest
+            let archive = try unpack(XCTUnwrap(pictures.archive(report: Data())))
+            XCTAssertEqual(archive.order.filter { $0.hasPrefix("shot-") }.compactMap { archive.files[$0]?.first }, times.map(UInt8.init))
+        }
+    }
+
     func testTheLookOfAPicture() {
         let reader = LuxReader.shared
         reader.reset()

@@ -95,8 +95,8 @@ public final class PictureScan: @unchecked Sendable {
     public func begin(after arrived: [UInt8]? = nil) {
         startOver()
         returnToCamera()
+        pictures = TestPictures()
         report = ScanReport()
-        report.hasTestPictures = !pictures.isEmpty
         self.arrived = arrived
     }
 
@@ -105,6 +105,17 @@ public final class PictureScan: @unchecked Sendable {
         coach = ScanCoach()
         strange = 0
         photos = 0
+    }
+
+    /// The picture that has already arrived is not in view any more. Nothing of it may count, be shown or be handed on with the next one.
+    private func leaveRepeat() {
+        guard report.isRepeat else { return }
+        startOver()
+        pictures = TestPictures()
+        report.isRepeat = false
+        report.signal = 0
+        report.info.count = 0
+        report.hasTestPictures = false
     }
 
     // MARK: Camera
@@ -120,6 +131,7 @@ public final class PictureScan: @unchecked Sendable {
         let info = reader.info
         let look = PictureLook(planes, corners: info.corners)
         tracker.note(corners: info.corners, width: planes.width, height: planes.height)
+        if outcome == .added, info.count == 1 { pictures = TestPictures() } // those before may show another picture
         if pictures.wants(outcome, at: now), let copy = planes.copy(of: area) {
             pictures.keep(.init(frame: copy, info: info, area: area, look: look, settings: settings, time: now))
         }
@@ -128,8 +140,7 @@ public final class PictureScan: @unchecked Sendable {
         lastInView = outcome == .nothing ? lastSeen : now
         if outcome == .nothing, now - lastSeen >= PictureScan.forgetting {
             arrived = nil
-            if report.isRepeat { startOver() }
-            report.isRepeat = false
+            leaveRepeat()
         }
         report.look = look
         note(info, .init(
@@ -140,7 +151,7 @@ public final class PictureScan: @unchecked Sendable {
 
         let isStrange = outcome == .poor || (outcome == .seen && info.scale >= ScanLimits.wantedDetail)
         strange = isStrange ? strange + 1 : 0
-        if strange >= PictureScan.doubts { report.isRepeat = false }
+        if strange >= PictureScan.doubts { leaveRepeat() }
         if strange >= PictureScan.strangers, coach.signal < ScanLimits.halfway { startOver() }
         return report
     }
@@ -157,10 +168,7 @@ public final class PictureScan: @unchecked Sendable {
     /// Adds a photo or a screenshot that was chosen from the library: 8 bits each of red, green, blue and one more byte.
     /// - Parameter isFirst: of the photos that were chosen together.
     public func add(rgba bytes: UnsafeRawBufferPointer, width: Int, height: Int, stride: Int, isFirst: Bool, at now: Double) -> ScanReport {
-        if isFirst { // whoever chooses a photo wants what is in it, also when that has arrived before
-            arrived = nil
-            report.isRepeat = false
-        }
+        if isFirst { leaveRepeat() }
         var outcome = PhotoOutcome.nothing
         for area in PhotoArea.searches(width: width, height: height) {
             func add() -> PhotoOutcome { timed(\.adding) { reader.add(rgba: bytes, width: width, height: height, stride: stride, area: area) } }
@@ -173,6 +181,7 @@ public final class PictureScan: @unchecked Sendable {
             }
             break
         }
+        if outcome == .added { arrived = nil } // whoever chooses a photo wants what is in it, also when that has arrived before
         report.look = nil
         let info = reader.info, view = ScanCoach.View(detail: info.scale)
         note(info, view, at: now)
@@ -189,6 +198,7 @@ public final class PictureScan: @unchecked Sendable {
         guard !report.isRepeat, report.info.outcome == .added && reader.isTimeToSolve || isLast && reader.hasUntriedPhotos else { return nil }
         report.figures.solves += 1
         let isDone = timed(\.solving) { reader.solve(loops: isLast ? 4 : 3) }
+        lastInView = nil // no frame was looked at in the meantime
         report.info = reader.info
         coach.noteSignal(report.info)
         report.signal = coach.signal

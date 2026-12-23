@@ -22,6 +22,9 @@ public struct TestPictures: Sendable {
     static let mostOthers = 2
     /// Photos that were not added are only kept this many seconds apart. Otherwise they would show the last instant twice.
     static let othersApart = 1.0
+    /// So many bytes of photos are packed at most. The file has to get from the phone to whoever improves the reader, and GitHub takes no more
+    /// than 25 MB.
+    var largest = 24_000_000
 
     private(set) var added: [Shot] = []
     private(set) var others: [Shot] = []
@@ -44,12 +47,19 @@ public struct TestPictures: Sendable {
         }
     }
 
-    /// Up to four photos, the added ones first, in the order they were taken.
+    /// Up to four photos, the added ones first, in the order they were taken: the newest that fit, and at least one.
     private var chosen: [Shot] {
         let rest = max(0, TestPictures.mostAdded - added.count)
         let shots = (added + others.suffix(rest)).sorted { $0.time < $1.time }
         // One line in shots.json says for all of them how the colours are coded.
-        return shots.filter { $0.frame.coding == shots.last?.frame.coding }
+        let alike = shots.filter { $0.frame.coding == shots.last?.frame.coding }
+        var size = 0
+        let fitting = alike.reversed().prefix { shot in
+            let isFirst = size == 0
+            size += shot.frame.bytes.count
+            return isFirst || size <= largest
+        }
+        return fitting.reversed()
     }
 
     private struct List: Encodable {

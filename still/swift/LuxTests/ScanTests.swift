@@ -73,8 +73,8 @@ final class ScanTests: XCTestCase {
         reader.queue.sync { scan.begin(after: SHA256.hash(content)) }
         XCTAssertTrue(film(photo, scan, at: 20).isRepeat)
         XCTAssertTrue(film(nothing, scan, at: 21).isRepeat)
-        XCTAssertFalse(film(nothing, scan, at: 22.5).isRepeat)
-        XCTAssertEqual(file(film(photo, scan, at: 23))?.content, content)
+        XCTAssertFalse(film(nothing, scan, at: 23.5).isRepeat)
+        XCTAssertEqual(file(film(photo, scan, at: 24))?.content, content)
     }
 
     /// While the file that has arrived is still in view, there is nothing to say but that. It must not be said about another picture.
@@ -103,11 +103,41 @@ final class ScanTests: XCTestCase {
         for report in reports { XCTAssertTrue([.seen, .poor].contains(report.info.outcome), "\(report.info.outcome)") }
         XCTAssertEqual(reports.map(\.isRepeat), [true, true, true, false])
         XCTAssertNotEqual(reports[3].advice, .holdStill)
-        // The first one comes back. However many photos did not fit, those before them count.
-        for step in 4..<14 { _ = look(covered, scan, at: 11 + 0.1 * Double(step)) }
-        let back = film(photo, scan, at: 12.5)
-        XCTAssertTrue(back.isRepeat)
-        XCTAssertGreaterThan(back.info.count, 3)
+        // Nothing of the first one is shown from then on.
+        XCTAssertEqual([reports[3].signal, Double(reports[3].info.count)], [0, 0])
+        for step in 4..<14 { XCTAssertEqual(look(covered, scan, at: 11 + 0.1 * Double(step)).info.count, 0) }
+        // It comes back, and is known again.
+        XCTAssertTrue(film(photo, scan, at: 12.5).isRepeat)
+
+        // A chosen photo that shows nothing does not bring the first one out again, neither at once nor when it is in view afterwards.
+        showTheFirstOneAgain(at: 20)
+        let chosen = choose(TestPhoto(empty: 500, 700), scan)
+        XCTAssertNil(chosen.ending)
+        XCTAssertEqual(chosen.advice, .showCorners)
+        XCTAssertTrue(film(photo, scan, at: 21).isRepeat)
+    }
+
+    /// The hand may move while the reader tries, and then the next photos do not show the picture where it was before.
+    func testTheTimeOfATryIsNoTimeWithoutAPicture() {
+        let photo = TestPhoto(5, payload: picture(of: content)), nothing = TestPhoto(empty: 400, 300)
+        let scan = PictureScan()
+        reader.queue.sync { scan.begin(after: SHA256.hash(content)) }
+        XCTAssertTrue(film(photo, scan, at: 0).isRepeat)
+        XCTAssertTrue(film(nothing, scan, at: 3).isRepeat)
+        XCTAssertTrue(film(photo, scan, at: 3.1).isRepeat)
+    }
+
+    /// Whoever goes too close for a while finds everything as it was.
+    func testPhotosThatDoNotFitLeaveAGoodSum() {
+        var partly = TestPhoto(5, payload: picture(of: content)), covered = partly
+        partly.cover(0.75)
+        covered.cover(0.8)
+        let scan = PictureScan()
+        let first = film(partly, scan, at: 0)
+        XCTAssertNil(first.ending)
+        XCTAssertGreaterThan(first.signal, ScanLimits.halfway)
+        for step in 1..<15 { XCTAssertEqual(look(covered, scan, at: 0.1 * Double(step)).info.outcome, .poor) }
+        XCTAssertEqual(look(partly, scan, at: 1.6).info.count, 2)
     }
 
     func testPhotosThatDoNotFitEndASumOfLittleUse() {

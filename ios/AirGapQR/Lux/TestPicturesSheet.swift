@@ -31,7 +31,7 @@ struct TestPicturesSheet: View {
                         Text(reason)
                     }
                 } footer: {
-                    Text("The file holds up to four photos of the other screen, as the camera took them, and the camera's settings. Nothing else. It helps to improve this scanner. What the picture contains can be read from it, so do not use a secret file for a test.")
+                    Text("The file holds up to four photos, as the camera took them, the details of this scan, and the model and iOS version of this iPhone. Nothing else. It helps to improve this scanner. What the picture contains can be read from it, so do not use a secret file for a test.")
                 }
             }
             .navigationTitle("Test pictures")
