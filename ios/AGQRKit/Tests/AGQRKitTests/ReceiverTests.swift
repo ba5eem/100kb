@@ -134,6 +134,41 @@ final class ReceiverTests: XCTestCase {
         complete(tx, on: receiver, at: 12 + Receiver.finishedTransferHold + 0.1)
     }
 
+    /// Time with the camera off says nothing about what is in view.
+    func testTheFileJustReceivedStaysHeldBackThroughACameraPause() {
+        let tx = transmission(seed: 1, length: 100)
+        let receiver = Receiver()
+        complete(tx, on: receiver, at: 10)
+        receiver.resetForAnother(at: 11)
+        receiver.viewResumed(at: 11)
+        receiver.ingest([tx.digits(sequence: 0)], at: 12)
+        receiver.viewPaused(at: 13)
+        receiver.ingest([tx.digits(sequence: 1)], at: 13.1) // a picture that was still being read
+        // the camera is back and reads before anyone has told the receiver
+        receiver.ingest([tx.digits(sequence: 2)], at: 60)
+        receiver.viewResumed(at: 60.1)
+        receiver.ingest([tx.digits(sequence: 3)], at: 64)
+        XCTAssertEqual(receiver.snapshot(at: 64).phase, .searching)
+        XCTAssertTrue(receiver.snapshot(at: 64).showsFinishedTransfer)
+        complete(tx, on: receiver, at: 64 + Receiver.finishedTransferHold + 0.1)
+    }
+
+    func testAPauseDoesNotBringTheRuleBackAfterLookingAway() {
+        let tx = transmission(seed: 1, length: 100)
+        let receiver = Receiver()
+        complete(tx, on: receiver, at: 10)
+        receiver.resetForAnother(at: 11)
+        receiver.ingest([tx.digits(sequence: 0)], at: 12)
+        receiver.viewPaused(at: 12 + Receiver.finishedTransferHold + 0.1)
+        receiver.viewResumed(at: 30)
+        complete(tx, on: receiver, at: 31)
+
+        receiver.resetForAnother(at: 40)
+        receiver.ingest([tx.digits(sequence: 0)], at: 41)
+        receiver.viewResumed(at: 41 + Receiver.finishedTransferHold + 0.1) // the camera restarted without a pause
+        complete(tx, on: receiver, at: 44)
+    }
+
     func testAfterAFailedTransferTheSameCodeIsReadAgain() {
         var blob = Envelope.build(content: lcgBytes(seed: 2, length: 100), name: "f")
         blob[10] ^= 0xFF
@@ -208,6 +243,19 @@ final class ReceiverTests: XCTestCase {
         XCTAssertEqual(snapshot.progress?.rank, 1)
         XCTAssertEqual(snapshot.elapsed ?? -1, 0.5, accuracy: 1e-9)
         XCTAssertEqual(snapshot.statistics.foreign, 4)
+    }
+
+    func testAnotherPresetOfTheSameFileRestartsTheClock() {
+        let blob = Envelope.build(content: lcgBytes(seed: 4, length: 9000), name: "a")
+        let dense = Transmission(blob: blob, version: 25)!
+        let steady = Transmission(blob: blob, version: 17)!
+        XCTAssertEqual(dense.sessionID, steady.sessionID)
+        let receiver = Receiver()
+        receiver.ingest([dense.digits(sequence: 0), dense.digits(sequence: 1)], at: 0)
+        for sequence in UInt32(0)..<4 { receiver.ingest([steady.digits(sequence: sequence)], at: 100) }
+        let snapshot = receiver.snapshot(at: 100.5)
+        XCTAssertEqual(snapshot.progress?.rank, 1)
+        XCTAssertEqual(snapshot.elapsed ?? -1, 0.5, accuracy: 1e-9)
     }
 
     func testManyThreadsCanFeedOneReceiver() {
@@ -293,6 +341,42 @@ final class ReceivedFileStoreTests: XCTestCase {
         XCTAssertTrue(second.lastPathComponent.hasSuffix(" 2.key"))
         XCTAssertNotEqual(first, second)
         XCTAssertEqual([UInt8](try Data(contentsOf: second)), [2])
+    }
+
+    /// iPhones refuse names with characters their file system does not know, such as an emoji newer than the
+    /// iOS version. The file must not be lost over that.
+    func testANameTheFileSystemRefusesIsReplaced() throws {
+        struct Refused: Error {}
+        let store = ReceivedFileStore(directory: directory) { data, url in
+            if url.lastPathComponent.unicodeScalars.contains("\u{1FAE9}") { throw Refused() }
+            try data.write(to: url, options: .atomic)
+        }
+        let photo = file("tired \u{1FAE9}.jpeg", [1, 2, 3])
+        let base = "agqr-" + Array(photo.sha256.prefix(4)).hexString
+        let first = try store.save(photo)
+        XCTAssertEqual(first.lastPathComponent, base + ".jpeg")
+        XCTAssertEqual(try store.save(photo), first)
+        // never in place of another file that happens to have that name
+        try Data([9]).write(to: first)
+        XCTAssertEqual(try store.save(photo).lastPathComponent, base + " 2.jpeg")
+        XCTAssertEqual([UInt8](try Data(contentsOf: first)), [9])
+        // an extension that may be the problem itself is not kept
+        XCTAssertEqual(try store.save(file("a.\u{1FAE9}", [1, 2, 3])).lastPathComponent, base + ".bin")
+    }
+
+    func testWhenNothingCanBeWrittenTheFirstErrorIsReported() {
+        struct Failure: Error { let name: String }
+        let store = ReceivedFileStore(directory: directory) { _, url in throw Failure(name: url.lastPathComponent) }
+        XCTAssertThrowsError(try store.save(file("report.pdf", [1]))) { XCTAssertEqual(($0 as? Failure)?.name, "report.pdf") }
+    }
+
+    /// On a Mac this meets the real file system rule; elsewhere such names are simply accepted.
+    func testOddNamesAreSavedOneWayOrAnother() throws {
+        let store = ReceivedFileStore(directory: directory)
+        for name in ["non\u{FFFE}character.txt", "un\u{0378}assigned.txt", "a" + String(repeating: "\u{0301}", count: 60) + ".txt"] {
+            let content = Array(name.utf8)
+            XCTAssertEqual([UInt8](try Data(contentsOf: try store.save(file(name, content)))), content)
+        }
     }
 
     func testSplitAndFit() {

@@ -44,7 +44,8 @@ public enum FileName {
     /// paragraph separators and the invisible formatting characters that can reorder or hide text
     /// (bidirectional controls, zero-width space, word joiner, byte-order mark, interlinear
     /// annotation, tag characters); trims leading and trailing spaces and dots; cuts to
-    /// `maxScalars`, keeping a short extension. ZERO WIDTH JOINER and NON-JOINER stay: Persian,
+    /// `maxScalars`, keeping a short extension. A name of nothing but characters that show nothing
+    /// counts as no name. ZERO WIDTH JOINER and NON-JOINER stay: Persian,
     /// Indic scripts and emoji sequences need them.
     public static func sanitized(_ name: String) -> String? {
         var scalars = Array(name.unicodeScalars)
@@ -62,9 +63,15 @@ public enum FileName {
             scalars = Array(scalars.prefix(maxScalars - suffix.count)) + suffix
             trim(&scalars)
         }
+        guard !scalars.allSatisfy(isBlank) else { return nil }
         var view = String.UnicodeScalarView()
         view.append(contentsOf: scalars)
         return String(view)
+    }
+
+    /// Shows nothing: white space, characters meant to be ignored, and the empty Braille pattern.
+    private static func isBlank(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.properties.isWhitespace || scalar.properties.isDefaultIgnorableCodePoint || scalar.value == 0x2800
     }
 
     static func isUnsafe(_ scalar: Unicode.Scalar) -> Bool {

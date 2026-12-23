@@ -12,6 +12,7 @@ name: Vision
 on:
   workflow_dispatch:
   push:
+    branches: ["**"] # a pushed tag would run this whatever has changed
     paths:
       - "ios/AGQRKit/**"
       - "tools/sim/camera.py"

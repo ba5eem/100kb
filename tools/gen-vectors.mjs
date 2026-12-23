@@ -140,6 +140,8 @@ function nameCases() {
     'y'.repeat(96) + '.jpeg', 'b'.repeat(99) + '. tail that is far too long to count as an extension',
     '🔑'.repeat(120) + '.key', 'c'.repeat(84) + '.' + 'e'.repeat(15), 'c'.repeat(90) + '.' + 'e'.repeat(15),
     'c'.repeat(90) + '.' + 'e'.repeat(16), 'd'.repeat(110) + '.', '.' + 'f'.repeat(120), 'g'.repeat(99) + ' .h',
+    '\u200d', '\u200c', '\u3164', '\u00ad', '\u2800', '\u00a0', '\u3000', '\u180e', '\u034f', '\ufe0f',
+    '\u00a0\u200d \u3164', '\u200d.pdf', '\u200d'.repeat(120) + 'a', '\u00a0a',
   ];
   return names.map((name) => {
     const safe = sanitizeFileName(name);
@@ -269,11 +271,12 @@ function rejectedEnvelopeCases() {
 
 /** A scripted sequence of scans and what the receiver state machine must answer to each. */
 function sessionScript(all) {
-  const [a, b] = [all[2], all[4]]; // 'medium' (K = 45) and 'unicode file name' (K = 3)
+  // transfers 0, 1 and 2 of the script: 'medium' (K = 45), 'unicode file name' (K = 3), '100 KiB at the default density'
+  const items = [all[2], all[4], all[5]];
   const digitsOf = new Map();
   const txOf = new Map();
   const frame = (t, seq) => {
-    const item = t === 0 ? a : b;
+    const item = items[t];
     if (!txOf.has(t)) {
       const content = contentFromSpec(item.content);
       txOf.set(t, new Transmission(buildEnvelope({ content, name: item.fileName, mime: item.mediaType }).blob, item.version));
@@ -316,8 +319,26 @@ function sessionScript(all) {
   add({ transfer: 1, seq: 2 });
   add({ transfer: 1, seq: 3 });
   add({ transfer: 0, seq: 3 });
+  // a still code that was read first, next to a running one: its repeats do not reset the foreign count
+  add({ reset: true });
+  add({ transfer: 2, seq: 5 });
+  for (const seq of [0, 1, 2, 3]) {
+    add({ transfer: 0, seq });
+    add({ transfer: 2, seq: 5 });
+  }
+  // the sender moves on while a third code is in view: every other transfer has its own count
+  add({ reset: true });
+  add({ transfer: 0, seq: 0 });
+  for (const seq of [0, 1, 2, 9]) {
+    add({ transfer: 2, seq: 5 });
+    add({ transfer: 1, seq });
+  }
   const rx = new Receiver({ inflateRaw });
   return steps.map((step) => {
+    if (step.reset) {
+      rx.reset();
+      return step;
+    }
     const text = step.text ?? frame(step.transfer, step.seq);
     const result = rx.ingest(text);
     const out = { ...step, expect: result.kind };

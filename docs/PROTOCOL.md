@@ -40,8 +40,9 @@ The envelope is the byte string the frames carry. It is called the blob below; i
 | 40+n+m   | rest | content          | to the end of the blob; compressed if flag bit 0 is set |
 
 So L ≥ 40. A sender sets the DEFLATE flag only when the compressed stream is strictly shorter than
-the original content, writes the name in Unicode normalisation form C, and cuts a name longer than
-255 bytes on a character boundary.
+the original content and writes the name in Unicode normalisation form C. It shortens a name longer
+than 255 bytes at the end of a character, and before the extension (as defined in section 8) if
+there is one.
 
 A receiver rejects the blob when
 
@@ -158,9 +159,14 @@ same session id and L but another B, and is a different transfer: its frames mus
 
 A receiver locks on to the first valid frame it sees. A valid frame of another transfer is
 *foreign* and is ignored. The receiver abandons what it has and follows the sender once it has
-seen 4 *different* frames (different `seq`) of one other transfer without a single frame of its own
-transfer in between. A still code of another transfer in view therefore never interrupts a
-transfer, and two senders in view at once do not either.
+seen 4 *different* frames (different `seq`) of one other transfer without a single *new* frame of its
+own transfer in between. "New" means a `seq` it has not processed yet: repeats of its own frames
+leave the count alone. Each other transfer has a count of its own; the reference implementations
+keep counts for the 4 other transfers that turned up last, and forget all counts at a new own frame.
+
+So a still code of another transfer never interrupts a transfer, and a still code that was read
+first does not hold up the transfer running next to it. Two running senders in view normally leave
+each other alone, but when most codes are missed the receiver may change over; show one at a time.
 
 A receiver remembers which `seq` values it has processed so that repeats cost nothing (each code
 is typically captured several times). It may forget them (the reference implementations keep at
@@ -221,10 +227,12 @@ from it like this:
    invisible characters that reorder or hide text). U+200C and U+200D stay: Persian, Indic scripts
    and emoji sequences need them;
 3. strip spaces and dots from both ends;
-4. if nothing is left, the name is `agqr-` + the first 8 hex digits of the content's SHA-256 + `.bin`;
-5. if more than 100 code points are left, keep the first 100 − e and the last e, where the last e
+4. if more than 100 code points are left, keep the first 100 − e and the last e, where the last e
    code points are the extension (the final `.` and what follows it) when that is at most 16 code
-   points and not the whole name, otherwise e = 0; then strip trailing spaces and dots again.
+   points and not the whole name, otherwise e = 0; then strip spaces and dots from both ends again;
+5. if nothing is left, or only characters that show nothing (Unicode properties White_Space and
+   Default_Ignorable_Code_Point, and U+2800), the name is `agqr-` + the first 8 hex digits of the
+   content's SHA-256 + `.bin`.
 
 The receiver writes the file only into a directory it controls and opens nothing by itself.
 

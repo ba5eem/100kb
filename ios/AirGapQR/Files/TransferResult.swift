@@ -5,6 +5,9 @@ import Foundation
 struct TransferResult: Equatable, Sendable {
     /// Characters of a text file shown on the result screen.
     static let previewCharacters = 600
+    /// One character can consist of any number of code points, so those are limited too: a text of one letter
+    /// and a million accents must not reach the screen.
+    static let previewScalars = 2400
 
     /// The cleaned-up name from the transfer.
     var fileName: String
@@ -28,6 +31,8 @@ struct TransferResult: Equatable, Sendable {
     var fullText: String?
     /// Where the file was saved; nil when saving failed or the file has since been deleted.
     var fileURL: URL?
+    /// Stays true when the file is deleted later.
+    var wasSaved: Bool
     /// One sentence on where the file is, or why it is not there.
     var storageNote: String
 
@@ -58,7 +63,9 @@ extension TransferResult {
             .joined(separator: ", ")
 
         if let text = file.text, !text.isEmpty {
-            let beginning = String(text.prefix(TransferResult.previewCharacters))
+            var scalars = String.UnicodeScalarView()
+            scalars.append(contentsOf: text.unicodeScalars.prefix(TransferResult.previewScalars))
+            let beginning = String(String(scalars).prefix(TransferResult.previewCharacters))
             textPreview = beginning
             previewIsPartial = beginning.utf8.count < text.utf8.count
             fullText = text
@@ -71,15 +78,17 @@ extension TransferResult {
         do {
             let url = try store.save(file)
             fileURL = url
+            wasSaved = true
             let storedName = url.lastPathComponent
             if storedName == file.safeFileName {
                 storageNote = "Saved in Received files."
             } else {
-                // Another file already had this name; the store added a number.
+                // Another file already had this name, or the iPhone does not accept it as a file name.
                 storageNote = "Saved in Received files as \(storedName)."
             }
         } catch {
             fileURL = nil
+            wasSaved = false
             storageNote = "The file could not be saved. \(error.localizedDescription)"
         }
     }

@@ -190,6 +190,44 @@ final class TransferTests: XCTestCase {
         XCTAssertEqual(session.statistics.foreign, 52 + TransferSession.switchAfterForeignFrames)
     }
 
+    func testAStillCodeReadFirstDoesNotHoldUpTheTransferNextToIt() {
+        let still = transmission(seed: 1, length: 3000, version: 5, name: "still")
+        let running = transmission(seed: 2, length: 3000, version: 5, name: "running")
+        let session = TransferSession()
+        var event = TransferSession.Event.ignored
+        var picture: UInt32 = 0
+        while !session.isFinished, picture < 200 {
+            session.ingest(still.digits(sequence: 3)) // in every picture
+            event = session.ingest(running.digits(sequence: picture))
+            picture += 1
+        }
+        guard case .completed(let file) = event else { return XCTFail("expected completion, got \(event)") }
+        XCTAssertEqual(file.name, "running")
+    }
+
+    func testAThirdCodeInViewDoesNotHideThatTheSenderHasMovedOn() {
+        let old = transmission(seed: 1, length: 3000, version: 5, name: "old")
+        let next = transmission(seed: 2, length: 3000, version: 5, name: "next")
+        let still = transmission(seed: 3, length: 3000, version: 5, name: "still")
+        let session = TransferSession()
+        for sequence in 0..<UInt32(5) { session.ingest(old.digits(sequence: sequence)) }
+        for sequence in 0..<UInt32(TransferSession.switchAfterForeignFrames) {
+            XCTAssertEqual(session.progress?.sessionID, old.sessionID)
+            session.ingest(still.digits(sequence: 7))
+            session.ingest(next.digits(sequence: sequence))
+        }
+        XCTAssertEqual(session.progress?.sessionID, next.sessionID)
+    }
+
+    func testTheNumberOfOtherTransfersRememberedIsBounded() {
+        let session = TransferSession()
+        session.ingest(transmission(seed: 1, length: 300, version: 5, name: "own").digits(sequence: 0))
+        for seed in UInt32(2)..<52 {
+            XCTAssertEqual(session.ingest(transmission(seed: seed, length: 300, version: 5, name: "other").digits(sequence: 0)), .foreign)
+        }
+        XCTAssertEqual(session.foreignTransfers.count, TransferSession.foreignTransfersRemembered)
+    }
+
     func testUnknownProtocolVersionIsReportedAndChangesNothing() {
         let tx = transmission(seed: 9, length: 300, version: 6)
         var bytes = tx.frame(sequence: 0).bytes
@@ -214,10 +252,14 @@ final class TransferTests: XCTestCase {
     func testSessionScriptMatchesReference() throws {
         let script = Vectors.shared.sessionScript
         XCTAssertGreaterThan(script.count, 20)
-        let sources = [transfers[2], transfers[4]]
+        let sources = [transfers[2], transfers[4], transfers[5]]
         let transmissions = try sources.map { try XCTUnwrap(Transmission(blob: $0.blob, version: $0.version)) }
         let session = TransferSession()
         for (index, step) in script.enumerated() {
+            if step.reset == true {
+                session.reset()
+                continue
+            }
             let text: String
             if let literal = step.text {
                 text = literal

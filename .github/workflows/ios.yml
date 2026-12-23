@@ -12,6 +12,7 @@ name: iOS app
 on:
   workflow_dispatch:
   push:
+    branches: ["**"] # a pushed tag would run this whatever has changed
     paths:
       - "ios/**"
       - "tools/gen_xcodeproj.rb"
@@ -55,7 +56,8 @@ jobs:
         run: |
           APP="$RUNNER_TEMP/build/Build/Products/Release-iphoneos/AirGapQR.app"
           for key in NSCameraUsageDescription CFBundleIdentifier MinimumOSVersion UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
-            echo "$key: $(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Info.plist")"
+            value=$(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Info.plist") # on its own, so that a missing key stops the job
+            echo "$key: $value"
           done
           test -f "$APP/PrivacyInfo.xcprivacy"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"

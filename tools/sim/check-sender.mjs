@@ -3,8 +3,9 @@
 //   - the code, quiet zone included, is never wider than 380 px, at several pixel ratios and window widths;
 //   - every module is the same whole number of device pixels, pure black or pure white, and the picture is
 //     exactly the QR code of the frame it claims to be (read back from a screenshot, not from the canvas);
-//   - while playing, every code stays up for the same whole number of display refreshes.
-//   - the keyboard focus ring is drawn on the control that has the focus.
+//   - while playing, every code stays up for the same whole number of display refreshes, the right one;
+//   - the keyboard focus ring is drawn on the control that has the focus;
+//   - what is sent is what was chosen last, and messages go away when they no longer apply.
 //
 //   node tools/sim/check-sender.mjs [--page sender/dist/agqr-sender.html] [--shot DIR] [--lenient-timing]
 //
@@ -194,6 +195,83 @@ console.log('Keyboard focus');
   await context.close();
 }
 
+console.log('Choices and messages');
+{
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  await page.goto(pageUrl);
+  await page.evaluate(() => window.agqrSender.ready);
+  const info = () => page.evaluate(() => window.agqrSender.info());
+  const until = (name) => page.waitForFunction((n) => window.agqrSender.info().name === n, name, { timeout: 5000 }).catch(() => {});
+
+  // Files called slow… take a second to read, as from a network share; slow-broken fails at the end of it.
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function () {
+      if (this instanceof File && this.name.startsWith('slow')) {
+        await new Promise((done) => setTimeout(done, 1000));
+        window.slowReads = (window.slowReads || 0) + 1;
+        if (this.name.startsWith('slow-broken')) throw new Error('unreadable');
+      }
+      return read.call(this);
+    };
+    document.getElementById('text-toggle').click();
+  });
+  for (const [index, slow] of ['slow.bin', 'slow-broken.bin'].entries()) {
+    await page.setInputFiles('#file', { name: slow, mimeType: 'application/octet-stream', buffer: Buffer.alloc(500, 1) });
+    await page.fill('#text', `newer than ${slow}`);
+    await page.click('#text-send');
+    await until('message.txt');
+    await page.waitForFunction((n) => window.slowReads === n, index + 1);
+    await page.waitForTimeout(150);
+    const now = await info();
+    check(now.name === 'message.txt', `${slow}, chosen before the text, replaced it when it had been read`);
+    check(now.error === '', `${slow} was replaced by a newer choice, but its message is shown: ${now.error}`);
+  }
+  await page.setInputFiles('#file', { name: 'slow.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(500, 1) });
+  await until('slow.bin');
+  check((await info()).name === 'slow.bin', 'a slow file that is the latest choice was not sent');
+
+  // The message about a narrow window goes when the window is wide enough, and hides no other one for good.
+  const resize = async (width) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(150);
+  };
+  await page.evaluate(() => window.agqrSender.tune(40, 12));
+  await resize(120);
+  check(/too narrow/.test((await info()).error), 'no message in a window that is too narrow for the code');
+  check((await page.textContent('#width-px')) === '—', 'a width is shown for a code that is not drawn');
+  await resize(1280);
+  check((await info()).error === '', 'the message about a narrow window stays in a wide one');
+  await page.evaluate(() => {
+    const bytes = new Uint8Array(28 * 65536); // random: it must not compress
+    for (let at = 0; at < bytes.length; at += 65536) crypto.getRandomValues(bytes.subarray(at, at + 65536));
+    return window.agqrSender.load(bytes, 'large.bin');
+  });
+  await page.evaluate(() => window.agqrSender.tune(10, 12));
+  check(/limit/.test((await info()).error), 'no message for a file that is too large at this code size');
+  await page.evaluate(() => document.getElementById('device-pixels').click());
+  check(/limit/.test((await info()).error), 'changing the pixel unit hides that the file is too large');
+  await page.evaluate(() => document.getElementById('device-pixels').click());
+
+  // Text can be dragged into the text box; a link dropped elsewhere must not open in place of the page.
+  const dropped = await page.evaluate(() => {
+    const drag = (target, type) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData('text/plain', 'dragged words');
+      return !target.dispatchEvent(new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true }));
+    };
+    const box = document.getElementById('text');
+    return { box: ['dragenter', 'dragover', 'drop'].map((t) => drag(box, t)), page: ['dragover', 'drop'].map((t) => drag(document.body, t)) };
+  });
+  check(dropped.box.every((prevented) => !prevented), 'text dragged into the text box is swallowed');
+  check(dropped.page.every((prevented) => prevented), 'text or a link dropped on the page is left to the browser');
+
+  const spoken = await page.evaluate(() => !!document.getElementById('seq').closest('output, [aria-live], [role=status]'));
+  check(!spoken, 'screen readers are told to read out the counter at every code');
+  await context.close();
+}
+
 console.log('Cadence');
 {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
@@ -234,13 +312,16 @@ console.log('Cadence');
     const expectedHold = result.info.hold;
     const good = (counts[expectedHold] || 0) / Math.max(1, result.holds.length);
     const label = `version ${version} at ${rate}/s`;
-    check(expectedHold >= 2, `${label}: a code is held for ${expectedHold} refresh`);
+    // The page says how long it holds a code; that has to be the whole number of refreshes nearest to the rate.
+    const nearest = Math.max(2, Math.round(result.info.refreshHz / rate));
+    check(expectedHold === nearest, `${label}: a code is held for ${expectedHold} refreshes where ${nearest} would come closest`);
     const uneven = `${label}: only ${Math.round(good * 100)}% of codes were up for exactly ${expectedHold} refreshes: ${JSON.stringify(counts)}`;
     if (lenientTiming && good < 0.9) console.log(`  note (not a failure here): ${uneven}`);
     else check(good >= 0.9, uneven);
     if (!lenientTiming) check(Math.min(...result.holds) >= 2, `${label}: a code was up for a single refresh`);
     // However slow the machine is, the codes have to change, and in order.
     const perSecond = result.holds.length / result.seconds;
+    check(perSecond <= 1.3 * rate, `${label}: ${perSecond.toFixed(1)} codes per second were shown, too fast for a camera`);
     check(perSecond >= rate / 5, `${label}: only ${perSecond.toFixed(1)} codes per second were shown`);
     check(result.backwards === 0, `${label}: the code numbers went backwards ${result.backwards} times`);
     console.log(

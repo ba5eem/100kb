@@ -26,6 +26,7 @@ import {
   MIN_BLOB_LENGTH,
   MAX_BLOB_LENGTH,
   SWITCH_AFTER_FOREIGN_FRAMES,
+  FOREIGN_TRANSFERS_REMEMBERED,
 } from '../src/core/index.js';
 
 
@@ -229,6 +230,42 @@ test('one repeated frame of another transfer never makes the receiver abandon it
   assert.equal(rx.progress.sessionId, a.sessionId);
   assert.equal(rx.ingest(b.frameDigits(30)).kind, 'accepted');
   assert.equal(rx.progress.sessionId, b.sessionId);
+});
+
+test('a still code read first does not hold up the transfer running next to it', () => {
+  const still = new Transmission(buildEnvelope({ content: new Uint8Array(randomBytes(3000)), name: 'still' }).blob, 5);
+  const running = new Transmission(buildEnvelope({ content: new Uint8Array(randomBytes(3000)), name: 'running' }).blob, 5);
+  const rx = new Receiver({ inflateRaw });
+  let out;
+  let pictures = 0;
+  while ((!out || out.kind !== 'complete') && pictures < 200) {
+    rx.ingest(still.frameDigits(3)); // in every picture; a repeat says nothing about the sender still being on it
+    out = rx.ingest(running.frameDigits(pictures++));
+  }
+  assert.equal(out.kind, 'complete');
+  assert.equal(out.result.name, 'running');
+});
+
+test('a third code in view does not hide that the sender has moved on', () => {
+  const [old, next, still] = ['old', 'next', 'still'].map(
+    (name) => new Transmission(buildEnvelope({ content: new Uint8Array(randomBytes(3000)), name }).blob, 5),
+  );
+  const rx = new Receiver({ inflateRaw });
+  for (let s = 0; s < 5; s++) rx.ingest(old.frameDigits(s));
+  for (let s = 0; s < SWITCH_AFTER_FOREIGN_FRAMES; s++) {
+    assert.equal(rx.progress.sessionId, old.sessionId);
+    rx.ingest(still.frameDigits(7));
+    rx.ingest(next.frameDigits(s));
+  }
+  assert.equal(rx.progress.sessionId, next.sessionId);
+});
+
+test('the receiver remembers a bounded number of other transfers', () => {
+  const rx = new Receiver({ inflateRaw });
+  const make = (name) => new Transmission(buildEnvelope({ content: new Uint8Array(randomBytes(300)), name }).blob, 5);
+  rx.ingest(make('own').frameDigits(0));
+  for (let i = 0; i < 50; i++) assert.equal(rx.ingest(make(`other ${i}`).frameDigits(0)).kind, 'foreign');
+  assert.equal(rx.foreign.size, FOREIGN_TRANSFERS_REMEMBERED);
 });
 
 test('the same file at another density is a different transfer', () => {

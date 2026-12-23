@@ -77,12 +77,13 @@ struct ScanPanel: View {
 
     // MARK: Tips
 
+    /// One line each: on a small iPhone longer ones make the panel cover the marks they talk about.
     private var tips: some View {
         VStack(alignment: .leading, spacing: 8) {
-            tip("play.circle", "Check that the code on the sender page is moving.")
-            tip("arrow.up.left.and.arrow.down.right", "Move closer until the code fills the marks, then hold still.")
-            tip("sun.max", "Turn the screen's brightness up and tilt away from reflections.")
-            tip("tortoise", "If nothing helps, choose Steady on the sender page.")
+            tip("play.circle", "Check that the code is moving.")
+            tip("arrow.up.left.and.arrow.down.right", "Fill the marks, then hold still.")
+            tip("sun.max", "Brighten the screen, avoid reflections.")
+            tip("tortoise", "Choose Steady on the sender page.")
         }
     }
 

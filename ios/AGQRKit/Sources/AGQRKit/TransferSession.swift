@@ -49,6 +49,11 @@ public final class TransferSession {
         /// Independent frames collected so far (0...blockCount).
         public let rank: Int
 
+        /// The same file at another code size is another transfer.
+        public func isSameTransfer(as other: Progress?) -> Bool {
+            sessionID == other?.sessionID && blobLength == other?.blobLength && blockSize == other?.blockSize
+        }
+
         public var fraction: Double { blockCount == 0 ? 0 : Double(rank) / Double(blockCount) }
     }
 
@@ -62,9 +67,11 @@ public final class TransferSession {
     }
 
     /// The session abandons the transfer in progress once it has seen this many DIFFERENT frames of one
-    /// other transfer without a single frame of its own in between (the sender moved on to another file
-    /// or density). Matches SWITCH_AFTER_FOREIGN_FRAMES in the JavaScript reference.
+    /// other transfer without a single NEW frame of its own in between (the sender moved on to another
+    /// file or density). Matches SWITCH_AFTER_FOREIGN_FRAMES in the JavaScript reference.
     public static let switchAfterForeignFrames = 4
+    /// For how many other transfers those frames are counted at the same time; the oldest makes room.
+    static let foreignTransfersRemembered = 4
     /// How many frame numbers the session remembers for telling repeats from new frames.
     public static let seenLimit = 65536
 
@@ -72,7 +79,7 @@ public final class TransferSession {
     public private(set) var statistics = Statistics()
     public private(set) var isFinished = false
 
-    private struct Key: Equatable {
+    struct Key: Equatable {
         let sessionID: UInt32
         let blobLength: Int
         let blockSize: Int
@@ -82,8 +89,8 @@ public final class TransferSession {
     private var decoder: FountainDecoder?
     private var finalProgress: Progress?
     private var seen = Set<UInt32>()
-    private var foreignKey: Key?
-    private var foreignSequences = Set<UInt32>()
+    /// The frame numbers seen of other transfers, oldest transfer first.
+    private(set) var foreignTransfers: [(key: Key, sequences: Set<UInt32>)] = []
 
     public init(limits: Limits = Limits()) {
         self.limits = limits
@@ -101,11 +108,23 @@ public final class TransferSession {
         key = nil
         decoder = nil
         seen.removeAll()
-        foreignKey = nil
-        foreignSequences.removeAll()
+        foreignTransfers.removeAll()
         finalProgress = nil
         statistics = Statistics()
         isFinished = false
+    }
+
+    /// Returns how many different frames of that other transfer have been seen.
+    private func countForeign(_ sequence: UInt32, of key: Key) -> Int {
+        if let index = foreignTransfers.firstIndex(where: { $0.key == key }) {
+            foreignTransfers[index].sequences.insert(sequence)
+            return foreignTransfers[index].sequences.count
+        }
+        if foreignTransfers.count >= TransferSession.foreignTransfersRemembered {
+            foreignTransfers.removeFirst()
+        }
+        foreignTransfers.append((key, [sequence]))
+        return 1
     }
 
     /// Processes the text of one scanned QR code.
@@ -126,17 +145,8 @@ public final class TransferSession {
         let frameKey = Key(sessionID: frame.sessionID, blobLength: frame.blobLength, blockSize: frame.blockSize)
         if let current = key, current != frameKey {
             statistics.foreign += 1
-            if frameKey != foreignKey {
-                foreignKey = frameKey
-                foreignSequences.removeAll()
-            }
-            foreignSequences.insert(frame.sequence)
-            if foreignSequences.count < TransferSession.switchAfterForeignFrames { return .foreign }
+            if countForeign(frame.sequence, of: frameKey) < TransferSession.switchAfterForeignFrames { return .foreign }
             key = nil // the sender moved on to another transfer: follow it
-        }
-        if foreignKey != nil {
-            foreignKey = nil
-            foreignSequences.removeAll()
         }
         if key == nil {
             key = frameKey
@@ -147,6 +157,9 @@ public final class TransferSession {
             statistics.duplicate += 1
             return .duplicate
         }
+        // Only a new frame shows that the sender is still on this transfer: a still code that was read first
+        // repeats for ever, and must not hold up the one running next to it.
+        foreignTransfers.removeAll(keepingCapacity: true)
         if seen.count >= TransferSession.seenLimit {
             seen.removeAll(keepingCapacity: true) // a forgotten repeat is still harmless: it adds no rank
         }

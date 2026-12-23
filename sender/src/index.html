@@ -18,7 +18,7 @@
     <header class="emitter-bar">
       <h2 id="emitter-title" class="tag">Emitter</h2>
       <p class="status" id="status"><span class="lamp" aria-hidden="true"></span><span id="status-text">Preparing</span></p>
-      <p class="counter"><span class="unit">code</span> <output id="seq">0</output></p>
+      <p class="counter"><span class="unit">code</span> <span id="seq">0</span></p>
     </header>
 
     <div class="plate">
@@ -26,10 +26,10 @@
     </div>
 
     <div class="dimension" aria-hidden="true"><span class="tick"></span><span class="line"></span><span class="tick"></span></div>
-    <p class="limit"><b><output id="width-px">375</output> <span id="width-unit">px wide</span></b> · limit 380<br><span id="module-note">3 px per module.</span></p>
+    <p class="limit"><b><span id="width-px">375</span> <span id="width-unit">px wide</span></b> · limit 380<br><span id="module-note">3 px per module.</span></p>
 
     <div class="transport">
-      <button type="button" id="toggle" class="button primary" aria-pressed="true">Pause</button>
+      <button type="button" id="toggle" class="button primary">Pause</button>
       <button type="button" id="restart" class="button">Restart at code 0</button>
     </div>
   </section>

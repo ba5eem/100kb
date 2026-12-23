@@ -105,8 +105,8 @@ async function deflateRaw(bytes) {
   }
 }
 
-async function setSource({ name, mime, bytes }) {
-  const token = ++state.loadToken;
+/** Sends this from now on, unless something newer than `token` has been chosen by the time it is ready. */
+async function setSource({ name, mime, bytes }, token = ++state.loadToken) {
   showError('');
   const deflated = await deflateRaw(bytes);
   if (token !== state.loadToken) return; // a newer choice replaced this one
@@ -116,6 +116,21 @@ async function setSource({ name, mime, bytes }) {
   state.compressed = envelope.compressed;
   state.hash = toHex(envelope.sha256);
   retune();
+}
+
+/** Why the chosen file cannot be sent at the current code size, or an empty string. */
+function transferProblem() {
+  if (!state.blob) return '';
+  const size = state.blob.length;
+  const limit = maxBlobLength(state.version);
+  const largest = maxBlobLength(40);
+  if (size > largest) {
+    return `This file is too large: it is ${formatBytes(size)} after compression and the limit is ${formatBytes(largest)}.`;
+  }
+  if (size > limit) {
+    return `At this code size the limit is ${formatBytes(limit)} and this file needs ${formatBytes(size)}. Choose Dense, or raise the code size under Fine tune.`;
+  }
+  return '';
 }
 
 /** (Re)builds the transmission for the current code size and starts again at code 0. */
@@ -128,18 +143,9 @@ function retune() {
   state.buildMs = 0;
   state.slowBuilds = 0;
   state.quickMask = false;
-  showError('');
-  if (state.blob) {
-    const limit = maxBlobLength(state.version);
-    const largest = maxBlobLength(40);
-    if (state.blob.length > largest) {
-      showError(`This file is too large: it is ${formatBytes(state.blob.length)} after compression and the limit is ${formatBytes(largest)}.`);
-    } else if (state.blob.length > limit) {
-      showError(`At this code size the limit is ${formatBytes(limit)} and this file needs ${formatBytes(state.blob.length)}. Choose Dense, or raise the code size under Fine tune.`);
-    } else {
-      state.tx = new Transmission(state.blob, state.version);
-    }
-  }
+  const problem = transferProblem();
+  showError(problem);
+  if (state.blob && !problem) state.tx = new Transmission(state.blob, state.version);
   layoutCanvas();
   renderReadout();
   if (state.tx) showCode(0);
@@ -199,13 +205,13 @@ function layoutCanvas(box) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
 
+  state.cramped = view.side > Math.min(width, height);
   const cssSide = view.side / dpr;
-  els.dimension.style.width = `${cssSide}px`;
-  els.widthPx.textContent = trim(state.devicePixels ? view.side : cssSide);
+  els.dimension.style.width = `${Math.min(cssSide, view.cssSize)}px`;
+  els.widthPx.textContent = state.cramped ? '—' : trim(state.devicePixels ? view.side : cssSide);
   els.widthUnit.textContent = state.devicePixels ? 'screen pixels wide' : 'px wide';
   const perModule = state.devicePixels ? `${view.pxPerModule} screen pixels` : `${trim(view.pxPerModule / dpr)} px`;
   els.moduleNote.textContent = `${perModule} per module, ${modules - 2 * QUIET_ZONE_MODULES} modules across.`;
-  state.cramped = view.side > Math.min(width, height);
   if (state.cramped) showError('This window is too narrow for a code of this size. Widen it, or choose a smaller code under Fine tune.');
 }
 
@@ -306,9 +312,9 @@ function formatBytes(n) {
 }
 
 function formatSeconds(s) {
-  if (s < 60) return `${s < 10 ? Math.round(s * 10) / 10 : Math.round(s)} s`;
-  const minutes = Math.floor(s / 60);
-  return `${minutes} min ${Math.round(s - minutes * 60)} s`;
+  if (s < 59.5) return `${s < 10 ? Math.round(s * 10) / 10 : Math.round(s)} s`;
+  const whole = Math.round(s);
+  return `${Math.floor(whole / 60)} min ${whole % 60} s`;
 }
 
 function renderReadout() {
@@ -351,7 +357,6 @@ function setStatus() {
   els.status.classList.toggle('live', live);
   els.statusText.textContent = !state.source ? 'Preparing' : !state.tx ? 'Nothing to send' : live ? 'Transmitting' : 'Paused';
   els.toggle.textContent = state.playing ? 'Pause' : 'Play';
-  els.toggle.setAttribute('aria-pressed', String(state.playing));
 }
 
 function showError(message) {
@@ -400,14 +405,17 @@ function readFile(file) {
 
 async function takeFile(file) {
   if (!file) return;
+  const token = ++state.loadToken; // from here on an older file that is still being read is out of the race
   if (file.size > MAX_CONTENT_LENGTH) {
     showError(`This file is ${formatBytes(file.size)}. The limit is ${formatBytes(MAX_CONTENT_LENGTH)}.`);
     return;
   }
   try {
-    await setSource({ name: file.name, mime: file.type || 'application/octet-stream', bytes: new Uint8Array(await readFile(file)) });
+    const bytes = new Uint8Array(await readFile(file));
+    if (token !== state.loadToken) return;
+    await setSource({ name: file.name, mime: file.type || 'application/octet-stream', bytes }, token);
   } catch (error) {
-    showError('That file could not be read. Choose it again.');
+    if (token === state.loadToken) showError('That file could not be read. Choose it again.');
   }
 }
 
@@ -433,7 +441,9 @@ function setPlaying(playing) {
 
 /** Places the code again and repaints it: the window, the zoom or the monitor changed. */
 function relayout(box) {
+  const wasCramped = state.cramped;
   layoutCanvas(box);
+  if (wasCramped && !state.cramped) showError(transferProblem()); // the message about the window is out of date
   if (state.tx) showCode(state.shown < 0 ? 0 : state.shown);
 }
 
@@ -508,7 +518,7 @@ function start(saved) {
   els.rate.addEventListener('input', () => tune(state.version, Number(els.rate.value)));
   els.devicePixels.addEventListener('change', () => {
     state.devicePixels = els.devicePixels.checked;
-    showError('');
+    showError(transferProblem());
     relayout();
   });
   els.toggle.addEventListener('click', () => setPlaying(!state.playing));
@@ -518,18 +528,28 @@ function start(saved) {
     if (state.tx) showCode(0);
   });
 
+  // Files may be dropped anywhere. Text goes into the text box as usual, and nothing else may be dropped: the
+  // browser would open a link in place of this page.
+  const hasFiles = (event) => !!event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files');
+  const isTextForTheBox = (event) => !hasFiles(event) && event.target === els.text;
   let dragDepth = 0;
   window.addEventListener('dragenter', (event) => {
+    if (isTextForTheBox(event)) return;
     event.preventDefault();
+    if (!hasFiles(event)) return;
     dragDepth++;
     document.body.classList.add('dragging');
   });
-  window.addEventListener('dragover', (event) => event.preventDefault());
-  window.addEventListener('dragleave', () => {
+  window.addEventListener('dragover', (event) => {
+    if (!isTextForTheBox(event)) event.preventDefault();
+  });
+  window.addEventListener('dragleave', (event) => {
+    if (!hasFiles(event)) return;
     dragDepth = Math.max(0, dragDepth - 1);
     if (!dragDepth) document.body.classList.remove('dragging');
   });
   window.addEventListener('drop', (event) => {
+    if (isTextForTheBox(event)) return;
     event.preventDefault();
     dragDepth = 0;
     document.body.classList.remove('dragging');

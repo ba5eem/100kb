@@ -111,6 +111,12 @@ test('sender cleans the name it writes', () => {
   // a name longer than 255 bytes is cut on a character boundary
   const long = parseEnvelope(buildEnvelope({ content: utf8('x'), name: '鍵'.repeat(100) }).blob, inflateRaw).name;
   assert.equal(long, '鍵'.repeat(85));
+  // and keeps its extension, which tells the receiver what the file is
+  const nameAfter = (name) => parseEnvelope(buildEnvelope({ content: utf8('x'), name }).blob, inflateRaw).name;
+  assert.equal(nameAfter('鍵'.repeat(90) + '.pdf'), '鍵'.repeat(83) + '.pdf');
+  assert.equal(nameAfter('ю'.repeat(144) + '.docx'), 'ю'.repeat(125) + '.docx');
+  assert.equal(nameAfter('鍵'.repeat(90) + '.' + 'x'.repeat(16)), '鍵'.repeat(85)); // too long to be an extension
+  assert.equal(nameAfter('.' + '鍵'.repeat(90)), '.' + '鍵'.repeat(84)); // a leading dot starts no extension
 });
 
 test('file-name sanitiser', () => {
@@ -146,6 +152,10 @@ test('file-name sanitiser', () => {
     ['🔑'.repeat(120) + '.key', '🔑'.repeat(96) + '.key'],
     ['x'.repeat(100), 'x'.repeat(100)],
     ['x'.repeat(101), 'x'.repeat(100)],
+    ['\u200d', null], // nothing but characters that show nothing
+    ['\u3164\u2800\u00a0\u3000', null],
+    ['\u200d'.repeat(120) + 'a', null],
+    ['\u200d.pdf', '\u200d.pdf'],
   ];
   for (const [input, expected] of cases) assert.equal(sanitizeFileName(input), expected, JSON.stringify(input));
   assert.equal(sanitizeFileName(undefined), null);

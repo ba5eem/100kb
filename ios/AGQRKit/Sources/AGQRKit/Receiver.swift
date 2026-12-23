@@ -60,21 +60,23 @@ public final class Receiver: @unchecked Sendable {
     /// Always taken before `lock`, never after.
     private let decoding = NSLock()
     private let session: TransferSession
-    private var finished: FinishedTransfer?
 
     private struct FinishedTransfer {
         let sessionID: UInt32
         let blobLength: Int
+        /// `.infinity` while the camera is off.
         var ignoredUntil: TimeInterval
     }
 
     /// Guards everything below.
     private let lock = NSLock()
+    private var finished: FinishedTransfer?
+    /// Of the transfer the figures below belong to.
+    private var transfer: TransferSession.Progress?
     private var progress: TransferSession.Progress?
     private var statistics = TransferSession.Statistics()
     private var finishedSeenAt: TimeInterval?
     private var phase = Phase.searching
-    private var sessionID: UInt32?
     private var startedAt: TimeInterval?
     private var endedAt: TimeInterval?
     private var lastReadAt: TimeInterval?
@@ -109,16 +111,23 @@ public final class Receiver: @unchecked Sendable {
 
     /// Call with `decoding` held.
     private func belongsToFinishedTransfer(_ text: String, at now: TimeInterval) -> Bool {
-        guard let last = finished, case .frame(let frame) = Frame.inspect(digits: text) else { return false }
-        guard frame.sessionID == last.sessionID, frame.blobLength == last.blobLength, now <= last.ignoredUntil else {
-            // The next file, or the same one after a pause: from here on nothing is held back.
+        lock.lock()
+        let isWaiting = finished != nil
+        lock.unlock()
+        guard isWaiting, case .frame(let frame) = Frame.inspect(digits: text) else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        guard let last = finished, frame.sessionID == last.sessionID, frame.blobLength == last.blobLength,
+            now <= last.ignoredUntil
+        else {
+            // The next file, or the same one after its code was out of view: from here on nothing is held back.
             finished = nil
             return false
         }
-        finished?.ignoredUntil = now + Receiver.finishedTransferHold
-        lock.lock()
+        if last.ignoredUntil < .infinity {
+            finished?.ignoredUntil = now + Receiver.finishedTransferHold
+        }
         finishedSeenAt = now
-        lock.unlock()
         return true
     }
 
@@ -137,9 +146,9 @@ public final class Receiver: @unchecked Sendable {
         }
         // a frame of the transfer in progress
         finishedSeenAt = nil
-        if progress?.sessionID != sessionID || startedAt == nil {
+        if startedAt == nil || progress?.isSameTransfer(as: transfer) != true {
             // first frame, or the session followed the sender to another transfer
-            sessionID = progress?.sessionID
+            transfer = progress
             startedAt = now
             lastProgressAt = now
             readTimes.removeAll(keepingCapacity: true)
@@ -197,7 +206,9 @@ public final class Receiver: @unchecked Sendable {
     public func reset() {
         decoding.lock()
         defer { decoding.unlock() }
+        lock.lock()
         finished = nil
+        lock.unlock()
         startOver()
     }
 
@@ -222,6 +233,31 @@ public final class Receiver: @unchecked Sendable {
         startOver()
     }
 
+    /// Call when the camera stops, whoever stopped it. A code that cannot be seen now has not gone out of view,
+    /// so what `resetForAnother` holds back stays held back until `viewResumed`.
+    public func viewPaused(at now: TimeInterval) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let last = finished else { return }
+        if now <= last.ignoredUntil {
+            finished?.ignoredUntil = .infinity
+        } else {
+            finished = nil
+        }
+    }
+
+    /// Call before the camera starts, or when an interruption has ended.
+    public func viewResumed(at now: TimeInterval) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let last = finished else { return }
+        if now <= last.ignoredUntil {
+            finished?.ignoredUntil = now + Receiver.finishedTransferFirstSight
+        } else {
+            finished = nil
+        }
+    }
+
     /// Call with `decoding` held.
     private func startOver() {
         session.reset()
@@ -231,7 +267,7 @@ public final class Receiver: @unchecked Sendable {
         statistics = session.statistics
         finishedSeenAt = nil
         phase = .searching
-        sessionID = nil
+        transfer = nil
         startedAt = nil
         endedAt = nil
         lastReadAt = nil

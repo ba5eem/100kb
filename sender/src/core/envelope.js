@@ -23,13 +23,24 @@ export const MAX_CONTENT_LENGTH = 64 * 1024 * 1024;
 export const MAX_NAME_SCALARS = 100;
 
 /** Cuts a string so its UTF-8 form is at most maxBytes long, without splitting a character. */
-function utf8Truncate(text, maxBytes) {
-  let bytes = utf8(text);
-  while (bytes.length > maxBytes) {
-    text = Array.from(text).slice(0, -1).join('');
-    bytes = utf8(text);
-  }
-  return bytes;
+function truncate(text, maxBytes) {
+  const scalars = Array.from(text);
+  while (utf8(scalars.join('')).length > maxBytes) scalars.pop();
+  return scalars.join('');
+}
+
+/** Where the extension of a name starts, or the name's length: at most 16 characters, and never the whole name. */
+function extensionStart(scalars) {
+  const dot = scalars.lastIndexOf('.');
+  return dot > 0 && scalars.length - dot <= 16 ? dot : scalars.length;
+}
+
+/** Shortens a name before its extension, which is how the receiver knows what the file is. */
+function truncateName(name, maxBytes) {
+  const scalars = Array.from(name);
+  const dot = extensionStart(scalars);
+  const extension = scalars.slice(dot).join('');
+  return truncate(scalars.slice(0, dot).join(''), maxBytes - utf8(extension).length) + extension;
 }
 
 /**
@@ -44,8 +55,8 @@ export function buildEnvelope({ content, name = '', mime = '', deflated = null }
   if (!(content instanceof Uint8Array)) throw new TypeError('content must be a Uint8Array');
   if (content.length > MAX_CONTENT_LENGTH) throw new RangeError('content is larger than 64 MiB');
   const normalized = typeof name.normalize === 'function' ? name.normalize('NFC') : name;
-  const nameBytes = utf8Truncate(normalized.replace(/[\\/\u0000-\u001f\u007f]/g, '_'), 255);
-  const mimeBytes = utf8Truncate(mime.replace(/[^\u0020-\u007e]/g, ''), 255);
+  const nameBytes = utf8(truncateName(normalized.replace(/[\\/\u0000-\u001f\u007f]/g, '_'), 255));
+  const mimeBytes = utf8(truncate(mime.replace(/[^\u0020-\u007e]/g, ''), 255));
   const compressed = deflated instanceof Uint8Array && deflated.length < content.length;
   const body = compressed ? deflated : content;
   const digest = sha256(content);
@@ -75,6 +86,9 @@ export function buildEnvelope({ content, name = '', mime = '', deflated = null }
 const UNSAFE_NAME_CHARACTERS =
   /[\u0000-\u001f\u007f-\u009f:\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\udb40[\udc00-\udc7f]/g;
 
+/** Shows nothing: white space, characters meant to be ignored, and the empty Braille pattern. */
+const BLANK_NAME = /^[\p{White_Space}\p{Default_Ignorable_Code_Point}\u2800]*$/u;
+
 function trimDotsAndSpaces(text) {
   return text.replace(/^[ .]+/, '').replace(/[ .]+$/, '');
 }
@@ -88,14 +102,14 @@ export function sanitizeFileName(name) {
   if (typeof name !== 'string') return null;
   const leaf = name.slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1);
   const cleaned = trimDotsAndSpaces(leaf.replace(UNSAFE_NAME_CHARACTERS, ''));
-  if (cleaned === '') return null;
   const scalars = Array.from(cleaned);
-  if (scalars.length <= MAX_NAME_SCALARS) return cleaned;
-  // too long: keep the start and a short extension
-  const dot = scalars.lastIndexOf('.');
-  const extension = dot > 0 && scalars.length - dot <= 16 ? scalars.slice(dot) : [];
-  const kept = scalars.slice(0, MAX_NAME_SCALARS - extension.length).concat(extension).join('');
-  return trimDotsAndSpaces(kept);
+  let kept = cleaned;
+  if (scalars.length > MAX_NAME_SCALARS) {
+    // too long: keep the start and a short extension
+    const extension = scalars.slice(extensionStart(scalars));
+    kept = trimDotsAndSpaces(scalars.slice(0, MAX_NAME_SCALARS - extension.length).concat(extension).join(''));
+  }
+  return BLANK_NAME.test(kept) ? null : kept;
 }
 
 /** Why a blob could not be turned into a file. `code` matches the Swift TransferError cases. */

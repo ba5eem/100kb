@@ -170,6 +170,10 @@ final class CameraController: NSObject, @unchecked Sendable {
                 return
             }
             completion(.success(info))
+            if session.isInterrupted, !session.isRunning {
+                // The interruption may have begun before this start, and is then not announced again.
+                onEvent(.interrupted)
+            }
         }
     }
 
@@ -472,16 +476,26 @@ final class CameraController: NSObject, @unchecked Sendable {
     /// been done: then something is wrong that a restart does not cure.
     private func recover(from error: Error?) {
         sessionQueue.async { [self] in
-            guard wantsRunning, !session.isRunning, !session.isInterrupted else { return }
-            let now = DispatchTime.now().uptimeNanoseconds
-            let isFirst = lastRestart.map { now - $0 > Self.restartInterval } ?? true
-            lastRestart = now
-            if isFirst, run() {
-                onEvent(.resumed)
+            if session.isRunning {
+                // Nothing says that the error arrives after the session has stopped, so look once more.
+                sessionQueue.asyncAfter(deadline: .now() + 0.5) { [self] in restart(after: error) }
             } else {
-                wantsRunning = false
-                onEvent(.stopped(.stopped(error?.localizedDescription)))
+                restart(after: error)
             }
+        }
+    }
+
+    /// On the session queue. Does nothing when the session runs after all.
+    private func restart(after error: Error?) {
+        guard wantsRunning, !session.isRunning, !session.isInterrupted else { return }
+        let now = DispatchTime.now().uptimeNanoseconds
+        let isFirst = lastRestart.map { now - $0 > Self.restartInterval } ?? true
+        lastRestart = now
+        if isFirst, run() {
+            onEvent(.resumed)
+        } else {
+            wantsRunning = false
+            onEvent(.stopped(.stopped(error?.localizedDescription)))
         }
     }
 

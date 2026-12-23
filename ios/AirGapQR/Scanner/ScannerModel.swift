@@ -125,7 +125,7 @@ final class ScannerModel: ObservableObject {
     private var searchingSince: TimeInterval?
     private var visionWarningAt: TimeInterval?
     private var nextDiagnosticsAt: TimeInterval = 0
-    private var currentSessionID: UInt32?
+    private var currentTransfer: TransferSession.Progress?
     private var smoothedRate: Double?
     private var announcedQuarter = 0
 
@@ -173,11 +173,18 @@ final class ScannerModel: ObservableObject {
     }
 
     func scanAnother() {
-        receiver.resetForAnother(at: ScanClock.now())
+        switch stage {
+        case .completed(let result) where !result.wasSaved:
+            receiver.reset() // the iPhone does not have the file, so it is wanted again
+        case .completed, .failed:
+            receiver.resetForAnother(at: ScanClock.now())
+        case .preparing, .scanning, .saving, .cameraDenied, .cameraUnavailable:
+            return // the second tap of a double tap
+        }
         copyReset?.cancel()
         copyReset = nil
         didCopyText = false
-        currentSessionID = nil
+        currentTransfer = nil
         smoothedRate = nil
         announcedQuarter = 0
         status = ScanStatus()
@@ -281,9 +288,11 @@ final class ScannerModel: ObservableObject {
         if want != cameraWanted {
             cameraWanted = want
             if want {
+                receiver.viewResumed(at: ScanClock.now())
                 startCamera()
             } else {
                 stopCamera()
+                receiver.viewPaused(at: ScanClock.now())
             }
         }
 
@@ -357,8 +366,10 @@ final class ScannerModel: ObservableObject {
         switch event {
         case .interrupted:
             isInterrupted = true
+            receiver.viewPaused(at: ScanClock.now())
         case .resumed:
             isInterrupted = false
+            receiver.viewResumed(at: ScanClock.now())
             searchingSince = ScanClock.now()
         case .stopped(let error):
             // What the transfer has collected stays: "Try again" goes on where it stopped.
@@ -447,10 +458,9 @@ final class ScannerModel: ObservableObject {
             visionWarning = nil
         }
 
-        let sessionID = snapshot.progress?.sessionID
-        if sessionID != currentSessionID {
-            // A new transfer (or the sender moved on to another file): start the figures afresh.
-            currentSessionID = sessionID
+        if let progress = snapshot.progress, !progress.isSameTransfer(as: currentTransfer) {
+            // A new transfer, or the sender moved on to another file or preset: start the figures afresh.
+            currentTransfer = progress
             smoothedRate = nil
             announcedQuarter = 0
         }

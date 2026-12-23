@@ -91,7 +91,9 @@ struct Vectors: Decodable {
         let text: String?
         let transfer: Int?
         let seq: UInt32?
-        let expect: String
+        /// Start over instead of scanning something; no answer to compare.
+        let reset: Bool?
+        let expect: String?
         let version: UInt8?
         let rank: Int?
         let sessionId: UInt32?

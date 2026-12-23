@@ -10,7 +10,7 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,13 +25,11 @@ const python = process.env.AGQR_PYTHON || 'python3';
 
 function decoderPath() {
   if (process.env.AGQR_DECODER) return process.env.AGQR_DECODER;
-  const binary = join(root, 'ios', 'AGQRKit', '.build', 'release', 'agqr');
-  if (!existsSync(binary)) {
-    console.log('building the Swift decoder…');
-    const built = spawnSync('swift', ['build', '-c', 'release', '--product', 'agqr'], { cwd: join(root, 'ios', 'AGQRKit'), stdio: 'inherit' });
-    if (built.status !== 0) throw new Error('swift build failed');
-  }
-  return binary;
+  // Always, so that the decoder under test is the one in the sources; it takes a second when nothing has changed.
+  console.log('building the Swift decoder…');
+  const built = spawnSync('swift', ['build', '-c', 'release', '--product', 'agqr'], { cwd: join(root, 'ios', 'AGQRKit'), stdio: 'inherit' });
+  if (built.status !== 0) throw new Error('swift build failed');
+  return join(root, 'ios', 'AGQRKit', '.build', 'release', 'agqr');
 }
 
 /** Deterministic test files, written into the work directory. */
@@ -72,12 +70,12 @@ const scenarios = [
   { name: 'empty-file', about: 'an empty file', file: { name: 'empty.dat', type: 'random', length: 0, seed: 1 }, page: { version: 25, rate: 12 }, camera: { fps: 30, 'px-per-module': 6.5 } },
 ];
 
-function runPipeline(frames, cameraOptions, outDir, statsFile) {
+function runPipeline(decoderBinary, frames, cameraOptions, outDir, statsFile) {
   return new Promise((resolve, reject) => {
     const cameraArgs = [join(root, 'tools', 'sim', 'camera.py'), frames, '--stats', statsFile];
     for (const [key, value] of Object.entries(cameraOptions)) cameraArgs.push(`--${key}`, String(value));
     const camera = spawn(python, cameraArgs, { stdio: ['ignore', 'pipe', 'inherit'] });
-    const decoder = spawn(decoderPath(), ['decode', '--out', outDir], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const decoder = spawn(decoderBinary, ['decode', '--out', outDir], { stdio: ['pipe', 'pipe', 'inherit'] });
     camera.stdout.pipe(decoder.stdin);
     decoder.stdin.on('error', () => {}); // the decoder stops reading as soon as the file is complete
     let output = '';
@@ -108,6 +106,10 @@ function runPipeline(frames, cameraOptions, outDir, statsFile) {
   });
 }
 
+const unknown = (only || []).filter((name) => !scenarios.some((scenario) => scenario.name === name));
+if (unknown.length) throw new Error(`no scenario is called ${unknown.join(', ')}; there are ${scenarios.map((s) => s.name).join(', ')}`);
+
+const decoderBinary = decoderPath();
 let failed = 0;
 const rows = [];
 for (const scenario of scenarios) {
@@ -118,7 +120,7 @@ for (const scenario of scenarios) {
   const manifest = await capturePage({ out: join(dir, 'screen'), file, ...scenario.page });
   const sent = file ? readFileSync(file) : null;
   const sentHash = sent ? createHash('sha256').update(sent).digest('hex') : manifest.contentSha256;
-  const { result, stats } = await runPipeline(join(dir, 'screen'), { seed: 11, ...scenario.camera }, join(dir, 'received'), join(dir, 'camera.json'));
+  const { result, stats } = await runPipeline(decoderBinary, join(dir, 'screen'), { seed: 11, ...scenario.camera }, join(dir, 'received'), join(dir, 'camera.json'));
 
   const problems = [];
   if (result.status !== 'complete') problems.push(`decoder says "${result.status}"${stats.ranOut ? ' (the camera ran out of recorded codes)' : ''}`);

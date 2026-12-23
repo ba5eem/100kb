@@ -8,9 +8,11 @@ import { parseEnvelope } from './envelope.js';
 
 /**
  * The receiver abandons the transfer in progress once it has seen this many DIFFERENT frames of one other
- * transfer without a single frame of its own in between (the sender moved on to another file or density).
+ * transfer without a single NEW frame of its own in between (the sender moved on to another file or density).
  */
 export const SWITCH_AFTER_FOREIGN_FRAMES = 4;
+/** For how many other transfers those frames are counted at the same time; the oldest makes room. */
+export const FOREIGN_TRANSFERS_REMEMBERED = 4;
 /** How many frame numbers the receiver remembers for telling repeats from new frames. */
 export const SEEN_LIMIT = 65536;
 
@@ -25,8 +27,7 @@ export class Receiver {
     this.session = null; // { key, sessionId, blobLength, blockSize, blockCount, decoder, seen }
     this.result = null;
     this.error = null;
-    this.foreignKey = null;
-    this.foreignSeqs = new Set();
+    this.foreign = new Map(); // key of another transfer -> the frame numbers seen of it
     this.stats = { accepted: 0, redundant: 0, duplicate: 0, foreign: 0, unsupported: 0, ignored: 0 };
   }
 
@@ -55,17 +56,13 @@ export class Receiver {
     const key = `${frame.sessionId}:${frame.blobLength}:${frame.blockSize}`;
     if (this.session && key !== this.session.key) {
       this.stats.foreign++;
-      if (key !== this.foreignKey) {
-        this.foreignKey = key;
-        this.foreignSeqs = new Set();
+      if (!this.foreign.has(key)) {
+        if (this.foreign.size >= FOREIGN_TRANSFERS_REMEMBERED) this.foreign.delete(this.foreign.keys().next().value);
+        this.foreign.set(key, new Set());
       }
-      this.foreignSeqs.add(frame.seq);
-      if (this.foreignSeqs.size < SWITCH_AFTER_FOREIGN_FRAMES) return { kind: 'foreign' };
+      const seqs = this.foreign.get(key).add(frame.seq);
+      if (seqs.size < SWITCH_AFTER_FOREIGN_FRAMES) return { kind: 'foreign' };
       this.session = null; // the sender moved on to another transfer: follow it
-    }
-    if (this.foreignKey !== null) {
-      this.foreignKey = null;
-      this.foreignSeqs = new Set();
     }
     if (!this.session) {
       this.session = {
@@ -83,6 +80,9 @@ export class Receiver {
       this.stats.duplicate++;
       return { kind: 'duplicate' };
     }
+    // Only a new frame shows that the sender is still on this transfer: a still code that was read first
+    // repeats for ever, and must not hold up the one running next to it.
+    this.foreign.clear();
     if (seen.size >= SEEN_LIMIT) seen.clear(); // a forgotten repeat is still harmless: it adds no rank
     seen.add(frame.seq);
     if (!decoder.add(frame.seq, frame.payload)) {
