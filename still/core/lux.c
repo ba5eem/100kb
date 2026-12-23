@@ -1,4 +1,4 @@
-#include "lux.h"
+#include "include/lux.h"
 #include <stddef.h>
 #ifdef __wasm__                                  // no C library in the browser
 #define memcpy __builtin_memcpy

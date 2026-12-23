@@ -1,7 +1,7 @@
 // The reader of still pictures: the C core of ../core, compiled to WebAssembly, behind a small class. It runs in a worker of the
 // scanner page and in Node. One reader reads one picture at a time: photos of it are added up until its content comes out.
 
-/** What `add…` returns. */
+/** What `add…` returns. After POOR and SEEN `info` says why, see below. */
 export const NOTHING = 0; // no picture found
 export const SEEN = 1; // the corner marks are there, but the rest is too small or too blurred
 export const ADDED = 2; // added: try solve()
@@ -18,6 +18,8 @@ export class StillReader {
     return new StillReader(instance.exports);
   }
 
+  #solvedAt = 0; // how many photos there were at the last solve()
+
   constructor(core) {
     this.core = core;
     this.start = Math.ceil(core.__heap_base.value / 16) * 16; // free memory begins here
@@ -27,6 +29,7 @@ export class StillReader {
   /** Forgets everything that has been added. */
   reset() {
     this.core.lux_reset();
+    this.#solvedAt = 0;
   }
 
   /**
@@ -68,17 +71,44 @@ export class StillReader {
     );
   }
 
-  /** Tries to get the content out of what has been added. @param {number} loops 1: quick … 4: thorough */
+  /**
+   * Whether solve() has a chance now. It takes longer than adding a photo, so it pays to add several first when the last try was far
+   * from enough: twice the photos are worth 3 dB at best, and 2 dB are one bit per module.
+   */
+  get isTimeToSolve() {
+    const { count, bits, need } = this.info;
+    if (count < this.#solvedAt) this.#solvedAt = 0; // the reader has begun a new picture
+    if (!count || count === this.#solvedAt) return false;
+    if (!this.#solvedAt) return true;
+    const missing = Math.max(0, need - bits);
+    return count >= Math.min(this.#solvedAt + 4, Math.ceil(this.#solvedAt * 10 ** (0.2 * missing)));
+  }
+
+  /**
+   * Tries to get the content out of what has been added. Returns false soon when that is hopeless.
+   * @param {number} loops 1: quick … 4: thorough
+   */
   solve(loops = 3) {
+    this.#solvedAt = this.info.count;
     return this.core.lux_solve(loops) === 1;
   }
 
-  /** What the reader has seen; the names are explained in ../core/lux.h. */
+  /**
+   * What the reader has seen.
+   * scale: camera pixels per module of the picture; 4 and more are wanted, below 2.5 there is little hope
+   * sharpness: for red, green and blue, how much of the fine contrast has arrived, 0 … 1. Low in all three: out of focus or shaken.
+   *            Low in blue only: a night mode takes the blue light out of the screen
+   * corners: the middles of the four corner marks in the last photo, clockwise from its upper left, in pixels of the photo
+   * count: photos added. It goes back to 1 when another picture has come into view: the reader starts over by itself
+   * bits, need: bits per module that got through at the last solve(), and how many the content takes. bits / need is the progress
+   * match: 0 … 1, how well the last photo fits
+   */
   get info() {
     const n = new Float32Array(this.core.memory.buffer, this.core.lux_info(), 32);
     return {
       state: n[0], scale: n[1], match: n[2], bits: n[3], count: n[4], rounds: n[5], classIndex: n[6], turn: n[7],
       corners: [0, 1, 2, 3].map((i) => ({ x: n[10 + 2 * i], y: n[11 + 2 * i] })), need: n[18], failing: n[19],
+      sharpness: { red: n[21], green: n[22], blue: n[23] },
     };
   }
 
