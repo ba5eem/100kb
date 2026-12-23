@@ -32,13 +32,14 @@ jobs:
     if: ${{ !github.event.repository.private }}
     strategy:
       fail-fast: false
+      max-parallel: 1 # there is often only one Mac to be had, and a job that waits longer than a quarter of an hour is dropped
       matrix:
         include:
           - { ios: "18", runner: macos-15 }
           - { ios: "26", runner: macos-15, xcode: Xcode_26.3 } # machines with macos-26 are often not to be had
           - { ios: "27", runner: xcode-27 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
 

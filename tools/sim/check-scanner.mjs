@@ -149,8 +149,11 @@ async function run(name, { film, before = [], steps }) {
         }, seconds);
         check(said.length === 1, `what it says changes back and forth: ${said.join(' / ')}`);
       },
-      /** Waits for the file and compares it with what was sent. */
-      async receives(sent, name, seconds) {
+      /**
+       * Waits for the file and compares it with what was sent. A film has few more codes than the file needs, and starts again after 5 to
+       * 10 seconds: a slow machine misses some of them and has to see it twice or more.
+       */
+      async receives(sent, name, seconds = 60) {
         const arrived = await page.waitForSelector('#result:not([hidden])', { timeout: seconds * 1000 }).then(() => true, () => false);
         const file = await page.evaluate(async () => {
           const received = window.agqrScanner.file();
@@ -267,7 +270,7 @@ async function live({ page, check, says, sticksToIt, receives, fits, shot, repor
   check(facingMode.ideal === 'environment' && width.ideal === 1920 && height.ideal === 1080 && frameRate.ideal === 30, `it asks for the camera ${JSON.stringify(camera)}`);
   check(zoom && zoom.zoom.ideal === 1.9 && zoom.width.ideal === 1920, `it zooms with ${JSON.stringify(zoom)}`);
   check((await page.evaluate(() => window.locks)) === 1, 'the screen may go dark while it scans');
-  const file = await receives(sample, 'sample-100KiB.bin', 20);
+  const file = await receives(sample, 'sample-100KiB.bin');
   if (!file) return '';
   await fits('result');
   const left = await page.evaluate(() => ({ on: window.asked.tracks.filter((track) => track.readyState === 'live').length, locks: window.locks }));
@@ -305,7 +308,7 @@ async function sticker({ page, receives, shot }) {
   await page.click('#camera');
   await pause(1500);
   await shot('camera');
-  const file = await receives(sample, 'sample-100KiB.bin', 15);
+  const file = await receives(sample, 'sample-100KiB.bin');
   return file ? `${file.seconds.toFixed(1)} s` : '';
 }
 
@@ -370,7 +373,7 @@ async function blurred({ page, check, says, sticksToIt, detail, receives, fits, 
   await fits('lost');
   await shot('camera');
   await page.evaluate(() => (window.blur = 0));
-  const file = await receives(sample, 'sample-100KiB.bin', 15);
+  const file = await receives(sample, 'sample-100KiB.bin');
   return file ? `${file.seconds.toFixed(1)} s` : '';
 }
 
@@ -386,7 +389,7 @@ async function far({ page, check, says, sticksToIt, detail, shot, report }) {
 
 async function scan({ page, receives }) {
   await page.click('#camera');
-  const file = await receives(sample, 'sample-100KiB.bin', 15);
+  const file = await receives(sample, 'sample-100KiB.bin');
   return file ? `${file.seconds.toFixed(1)} s` : '';
 }
 
@@ -413,11 +416,11 @@ async function recordings({ page, check, says, detail, receives, another, shot, 
   const { rank, blockCount } = (await report()).progress;
   check(rank > 0 && rank < blockCount, `${rank} of ${blockCount} pieces after a second and a half`);
   await choose(complete);
-  if (!(await receives(sample, 'sample-100KiB.bin', 25))) return '';
+  if (!(await receives(sample, 'sample-100KiB.bin'))) return '';
   // the same recording again is a wish, not an accident
   await another();
   await choose(complete);
-  await receives(sample, 'sample-100KiB.bin', 25);
+  await receives(sample, 'sample-100KiB.bin');
   return `${rank} of ${blockCount} pieces from the first second and a half, the rest from the next one`;
 }
 
@@ -429,7 +432,7 @@ async function screen({ page, check, receives, report }) {
   await library.setFiles(recording);
   const isKeptOn = await page.waitForFunction(() => window.locks === 1, null, { timeout: 3000 }).then(() => true, () => false);
   check(isKeptOn, 'the screen may go dark while it reads the recording');
-  if (!(await receives(sample, 'sample-100KiB.bin', 40))) return '';
+  if (!(await receives(sample, 'sample-100KiB.bin'))) return '';
   const { width, height, seconds } = (await report()).recording;
   return `${width} × ${height}, ${seconds} s long, read in ${((Date.now() - chosen) / 1000).toFixed(1)} s`;
 }
@@ -450,12 +453,12 @@ async function paused({ page, check, says, detail, shot, report }) {
 async function silent({ page, check, says, receives, another, report }) {
   await page.click('#camera');
   await page.waitForFunction(() => window.agqrScanner.report().polling, null, { timeout: 5000 });
-  if (!(await receives(sample, 'sample-100KiB.bin', 15))) return '';
+  if (!(await receives(sample, 'sample-100KiB.bin'))) return '';
   await another();
   await says('This file has already arrived', 8);
   await page.click('#stop');
   await page.setInputFiles('#recording', await wholeRecording()); // and here it is wanted again
-  if (!(await receives(sample, 'sample-100KiB.bin', 25))) return '';
+  if (!(await receives(sample, 'sample-100KiB.bin'))) return '';
   const { pictures, recording } = await report();
   const read = Object.values(pictures).reduce((sum, count) => sum + count, 0);
   check(read <= recording.seconds * 30 + 5, `${read} pictures were read, but the recording has only ${Math.round(recording.seconds * 30)}`);
@@ -468,7 +471,7 @@ function withoutAnnouncements() {
 
 async function standstill({ page, receives }) {
   await page.setInputFiles('#recording', await wholeRecording());
-  const file = await receives(sample, 'sample-100KiB.bin', 25);
+  const file = await receives(sample, 'sample-100KiB.bin');
   return file ? 'started anew twice' : '';
 }
 
@@ -485,7 +488,7 @@ async function lowPower({ page, says, receives }) {
   await page.setInputFiles('#recording', await wholeRecording());
   await says('Ready to read the recording', 10);
   await page.click('#play');
-  const file = await receives(sample, 'sample-100KiB.bin', 25);
+  const file = await receives(sample, 'sample-100KiB.bin');
   return file ? 'after a tap' : '';
 }
 
@@ -506,7 +509,7 @@ async function replayed({ page, check, receives, report }) {
   await page.waitForFunction(() => (window.agqrScanner.report().progress || { rank: 0 }).rank > 36, null, { timeout: 20000 });
   await page.click('#stop');
   await page.setInputFiles('#recording', await wholeRecording());
-  if (!(await receives(sample, 'sample-100KiB.bin', 50))) return '';
+  if (!(await receives(sample, 'sample-100KiB.bin'))) return '';
   const { pictures, passes } = await report();
   check(passes > 1, 'one pass was enough, so this shows nothing');
   return `${pictures.piece + pictures.unreadable} pictures read in ${passes} passes`;
@@ -599,7 +602,7 @@ function withWall() {
 
 async function text({ page, check, receives, fits, shot }) {
   await page.click('#camera');
-  if (!(await receives(note, 'note ключ.txt', 10))) return '';
+  if (!(await receives(note, 'note ключ.txt'))) return '';
   await shot('result');
   const shown = await page.textContent('#r-text');
   check(shown.startsWith('Grüße – ключ, 鍵, 🔑.\nAny line'), `the preview begins with ${JSON.stringify(shown.slice(0, 40))}`);

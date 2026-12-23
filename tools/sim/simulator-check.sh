@@ -25,7 +25,7 @@ fi
 app=$1
 shots=$2
 shift 2
-limit=90 # seconds until a file must be there
+limit=180 # seconds until a file must be there, also on a slow Mac
 
 mkdir -p "$shots"
 shot() { xcrun simctl io "$device" screenshot "$shots/$1.png" >/dev/null 2>&1 || echo "no screenshot: $1"; }

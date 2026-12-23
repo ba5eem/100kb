@@ -24,6 +24,7 @@ const shots = option('shots') || mkdtempSync(join(tmpdir(), 'lux-safari-'));
 mkdirSync(shots, { recursive: true });
 const photos = new Map(argv.map((path) => [`/photos/${basename(path)}`, path]));
 const LIMIT_SECONDS = 9 * 60; // for everything the scanner page does
+const PATIENCE_SECONDS = 7 * 60; // until Safari opens the first page: iOS 26 has taken 6 minutes on a machine with macOS 15
 
 const run = promisify(execFile);
 const simctl = (seconds, ...args) => run('xcrun', ['simctl', ...args], { timeout: seconds * 1000, maxBuffer: 1 << 26 });
@@ -93,11 +94,32 @@ async function wait(what, seconds) {
   return told.get(what);
 }
 
-/** Opens a page in Safari. The first call can fail while a new device is still settling in. */
+const stop = () => simctl(60, 'shutdown', phone.udid).catch(() => {});
+
+/** Starts the phone. One that hangs while it starts is started again. */
+async function start() {
+  for (let attempt = 1; ; attempt++) {
+    await simctl(60, 'boot', phone.udid).catch(() => {});
+    if (await simctl(300, 'bootstatus', phone.udid, '-b').then(() => true, () => false)) return;
+    if (attempt === 3) throw new Error('the Simulator does not start');
+    await stop();
+  }
+}
+
+/** Opens a page in Safari. A new phone can be busy with itself for some minutes, and opens nothing until then; or hangs for good. */
 async function open(path) {
-  for (let attempt = 1; !asked.has(path); attempt++) {
-    if (attempt > 8) throw new Error(`Safari does not open ${path}`);
-    await simctl(45, 'openurl', phone.udid, url + path).catch((error) => console.log(`openurl: ${String(error.stderr || error.message).trim()}`));
+  let since = Date.now();
+  let isSecondTry = false;
+  while (!asked.has(path)) {
+    if (Date.now() - since > PATIENCE_SECONDS * 1000) {
+      if (isSecondTry) throw new Error(`Safari does not open ${path}`);
+      console.log('nothing opens: the phone is started again');
+      await stop();
+      await start();
+      since = Date.now();
+      isSecondTry = true;
+    }
+    await simctl(45, 'openurl', phone.udid, url + path).catch((error) => console.log(`openurl: ${String(error.stderr || error.message).trim().split('\n').slice(0, 3).join(' ')}`));
     for (let i = 0; i < 40 && !asked.has(path); i++) await pause(500);
   }
 }
@@ -114,13 +136,7 @@ async function shootSender() {
 
 let failures = 1;
 try {
-  for (let attempt = 1; ; attempt++) {
-    // a Simulator that hangs while it starts is started again
-    await simctl(60, 'boot', phone.udid).catch(() => {});
-    if (await simctl(300, 'bootstatus', phone.udid, '-b').then(() => true, () => false)) break;
-    if (attempt === 3) throw new Error('the Simulator does not start');
-    await simctl(60, 'shutdown', phone.udid).catch(() => {});
-  }
+  await start();
   await shootSender();
   await open('/');
   ({ failures } = await wait('end', LIMIT_SECONDS));
@@ -129,7 +145,7 @@ try {
   await screenshot('failed').catch(() => {});
   failures = 1;
 } finally {
-  await simctl(60, 'shutdown', phone.udid).catch(() => {});
+  await stop();
   server.close();
 }
 console.log(failures ? 'the pages fail in Safari' : 'the pages work in Safari');
