@@ -38,7 +38,7 @@ jobs:
       matrix:
         include:
           - { ios: "18", runner: macos-15 }
-          - { ios: "26", runner: macos-26 }
+          - { ios: "26", runner: macos-15, xcode: Xcode_26.3 } # machines with macos-26 are often not to be had
           - { ios: "27", runner: xcode-27 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -48,6 +48,10 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+
+      - name: Choose the Xcode with this iOS
+        if: ${{ matrix.xcode }}
+        run: sudo xcode-select --switch "/Applications/${{ matrix.xcode }}.app"
 
       - name: Film a transfer of the 100 KiB sample
         run: |

@@ -102,18 +102,39 @@ async function open(path) {
   }
 }
 
+/** Records the screen of the phone. Soon after its start, the Simulator may not be able to yet. */
+async function recordScreen(clip) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const recorder = spawn('xcrun', ['simctl', 'io', phone.udid, 'recordVideo', '--codec=h264', '--force', clip]);
+    const ended = new Promise((resolve) => recorder.on('close', resolve).on('error', resolve));
+    let said = '';
+    const started = new Promise((resolve) => {
+      for (const stream of [recorder.stdout, recorder.stderr]) {
+        stream.on('data', (text) => {
+          process.stdout.write(text);
+          said += text;
+          if (said.includes('Recording started')) resolve(true); // with the first picture
+        });
+      }
+    });
+    const isRecording = await Promise.race([started, ended.then(() => false), pause(60000).then(() => false)]);
+    if (isRecording) await pause(RECORD_SECONDS * 1000);
+    recorder.kill('SIGINT'); // the way to end it
+    await Promise.race([ended, pause(30000)]);
+    if (isRecording && existsSync(clip)) return;
+    recorder.kill('SIGKILL');
+    console.log(`the Simulator has not recorded its screen, attempt ${attempt}`);
+  }
+  throw new Error('the Simulator cannot record its screen');
+}
+
 /** The phone shows the sender page and records its own screen: what a person can do who has no second one. */
 async function recordItself() {
   await open('/sender');
   await wait('sender', 60);
   if (shots) await simctl(30, 'io', phone.udid, 'screenshot', join(shots, 'sender.png')).catch(() => {});
   const clip = join(mkdtempSync(join(tmpdir(), 'agqr-safari-')), 'screen.mov');
-  const recorder = spawn('xcrun', ['simctl', 'io', phone.udid, 'recordVideo', '--codec=h264', '--force', clip], { stdio: 'inherit' });
-  const ended = new Promise((resolve) => recorder.on('close', resolve).on('error', resolve));
-  await pause(RECORD_SECONDS * 1000);
-  recorder.kill('SIGINT'); // the way to end it
-  await Promise.race([ended, pause(30000)]);
-  if (!existsSync(clip)) throw new Error('the Simulator has not recorded its screen');
+  await recordScreen(clip);
   clips.set('/screen.mov', clip);
 }
 
