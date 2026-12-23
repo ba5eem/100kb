@@ -231,7 +231,7 @@ final class FilmedCamera: @unchecked Sendable {
     }
 
     private static func copy(_ plane: Data, rows: Int, of width: Int, to target: UnsafeMutableRawPointer, stride: Int) {
-        plane.withUnsafeBytes { source in
+        plane.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
             guard let base = source.baseAddress, source.count >= rows * width else { return }
             for row in 0..<rows {
                 memcpy(target + row * stride, base + row * width, width)
@@ -259,8 +259,8 @@ final class FilmedCamera: @unchecked Sendable {
         let step = 4, columns = width / step, rows = height / step
         var small = Data(count: 4 * columns * rows)
         func byte(_ value: Double) -> UInt8 { UInt8(min(255, max(0, value))) }
-        small.withUnsafeMutableBytes { target in
-            frame.withUnsafeBytes { source in
+        small.withUnsafeMutableBytes { (target: UnsafeMutableRawBufferPointer) in
+            frame.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
                 for row in 0..<rows {
                     for column in 0..<columns {
                         let x = column * step, y = row * step
