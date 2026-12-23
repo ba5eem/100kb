@@ -118,14 +118,18 @@ Nothing here is prescribed; this is what [core/](core) does.
    picture is, and its class, follow from the reference modules near the corners.
 2. Lay an elastic grid over the photo: the view from the four corners, then smooth bends until the reference modules fit, region by region.
 3. Sample each module at 3 × 3 places, even out local light, and add the photo to the sum of all photos so far, shifted to fit to a few hundredths of
-   a module. Sharper photos count more. The photo is taken as the camera delivers it, brightness and colour planes apart: a conversion to RGB cuts
-   off colours that no screen can show, and with them information about the fine details.
+   a module. Each of 64 zones tells which shift suits it. The edge of a reflection does not move with the picture, so a zone counts the less, the
+   further it is from what the others agree on. Sharper photos count more. The photo is taken as the camera delivers it, brightness and colour planes
+   apart: a conversion to RGB cuts off colours that no screen can show, and with them information about the fine details.
 
    A photo of another picture must not get into the sum. The reference modules are the same in both, so they tell how much two photos of one picture
    have in common; the data modules farthest from them tell whether the rest agrees as well. What the camera adds by itself, such as moiré, would
-   pass for agreement: it can be measured among reference modules of the same colour, and is taken off. If less than a quarter is left, the sum
-   starts over with the new photo. A photo of the same picture that cannot be fitted to the sum, because one of the two is too blurred, is not added
-   either: the better one of them stays.
+   pass for agreement: it can be measured among reference modules of the same colour, and is taken off. This is done for 25 regions one by one,
+   because a reflection takes the contrast from some of them. If less than a quarter is left, the sum starts over with the new photo.
+
+   A photo of the same picture that cannot be fitted to the sum, because one of the two is too blurred, is not added either: the better one of them
+   stays. Which that is, a first filter (step 4) tells: it learns from most of the reference modules, and the more exactly it gets the others, the
+   more can be read of the data.
 4. Learn a filter: from the light around a module, its square, and what the 24 neighbours most probably show, to the light of the module itself. The
    reference modules teach it, and with little weight all other modules. The light of a reference module itself comes from a filter that has learned
    without it: otherwise it would look better than its neighbours do, and the reader would think too well of itself. Repeat, because each round

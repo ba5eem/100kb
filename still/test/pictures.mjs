@@ -100,6 +100,19 @@ export function blurred({ data, width, height }, sigma) {
   return { data: out, width, height };
 }
 
+/** The same photo as the software of a phone may leave it: the edges in its brightness sharpened, its colours smeared over `colours` pixels. */
+export function developed(shot, { sharpening = 1.5, colours = 1.6 } = {}) {
+  const [near, far] = [blurred(shot, 2).data, blurred(shot, colours).data];
+  const out = Uint8ClampedArray.from(shot.data);
+  const luma = (data, i) => 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+  for (let i = 0; i < out.length; i += 4) {
+    const own = luma(shot.data, i);
+    const change = own + sharpening * (own - luma(near, i)) - luma(far, i);
+    for (let c = 0; c < 3; c++) out[i + c] = far[i + c] + change;
+  }
+  return { ...shot, data: out };
+}
+
 /** The same photo with something on the screen: `spots` round spots of any colour, `radius` pixels wide, always at the same places. */
 export function spotted({ data, width, height }, { spots = 60, radius = 4 } = {}) {
   const out = Uint8ClampedArray.from(data);

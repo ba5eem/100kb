@@ -598,8 +598,8 @@ static int cholesky(double *a, int n, double *b, int m) {  // a: n x n (lower pa
   }
   return 1;
 }
-// How well the reference modules of a zone fit when the grid is moved by (dx, dy) fine steps: the mean correlation of the three colours
-// How well the light in some of the reference modules fits what they show, 0..1. list: which ones, 0 for all of them
+// How well the light in some of the reference modules fits what they show, 0..1: the mean correlation of the three colours. list: which ones,
+// 0 for all of them. dx, dy: moves the grid by so many fine steps
 static float fit(float (*light)[GRID * GRID], const int *list, int n, int cls, int dx, int dy) {
   int o = dy * GRID + dx;
   float total = 0;
@@ -738,12 +738,46 @@ static void even(void) {            // the data are random, so any region of 41 
     if (pl >= 3) contrast[pl - 3] = (float)(sum / ((SIDE + 2 * PAD) * (SIDE + 2 * PAD)));
   }
 }
+// Where one zone of the picture wants the grid to go, in modules, how much that counts, and the terms of the bend at its middle
+typedef struct {
+  float x, y, w, t[BEND];
+} vote;
+// The smooth bend that suits the zones best. The edge of a reflection stays where it is when the picture moves, and the zones that have it
+// want to stay as well: so a zone counts the less, the further it is from what the others agree on.
+static int agree(const vote *votes, int n, double *B) {
+  const int m = BEND;
+  int isSolved = 0;
+  for (int round = 0; round < 4; round++) {
+    double A[BEND * BEND] = {0}, next[BEND * 2] = {0};
+    for (const vote *v = votes; v < votes + n; v++) {
+      float x = v->x, y = v->y, w = v->w;
+      if (round) {
+        for (int i = 0; i < m; i++) {
+          x -= v->t[i] * (float)B[2 * i];
+          y -= v->t[i] * (float)B[2 * i + 1];
+        }
+        w /= 1 + 4 * (x * x + y * y);  // half a module away it counts half
+      }
+      for (int i = 0; i < m; i++) {
+        for (int j = 0; j < m; j++) A[i * m + j] += w * v->t[i] * v->t[j];
+        next[2 * i] += w * v->t[i] * v->x;
+        next[2 * i + 1] += w * v->t[i] * v->y;
+      }
+    }
+    for (int i = 0; i < m; i++) A[i * m + i] += 1e-4;
+    if (!cholesky(A, m, next, 2)) break;
+    memcpy(B, next, sizeof next);
+    isSolved = 1;
+  }
+  return isSolved;
+}
 static float moved;             // how far the last call of refine has moved the grid, in modules
 static float refine(pose *p) {  // shifts against what has been added up so far, zone by zone, by the slope of the picture
-  const int zones = 8, m = BEND;
-  double A[BEND * BEND] = {0}, B[BEND * 2] = {0};
+  enum { zones = 8, m = BEND };
+  vote votes[zones * zones];
+  double B[BEND * 2];
   float all = 0;
-  int span = GRID / zones;
+  int n = 0, span = GRID / zones;
   for (int zy = 0; zy < zones; zy++)
     for (int zx = 0; zx < zones; zx++) {
       double xx = 0, xy = 0, yy = 0, xe = 0, ye = 0, ab = 0, aa = 0, bb = 0;
@@ -766,21 +800,16 @@ static float refine(pose *p) {  // shifts against what has been added up so far,
       }
       double det2 = xx * yy - xy * xy;
       if (det2 <= 0) continue;
-      float ex = (float)((yy * xe - xy * ye) / det2) / FINE, ey = (float)((xx * ye - xy * xe) / det2) / FINE,
-            w = (float)(ab / __builtin_sqrt(aa * bb + 1e-9));
+      float w = (float)(ab / __builtin_sqrt(aa * bb + 1e-9));
       all += w;
-      w = w > 0 ? w * w : 0;
-      float t[BEND];
-      terms((zx + .5f) * 2 / zones - 1, (zy + .5f) * 2 / zones - 1, t);
-      for (int i = 0; i < m; i++) {
-        for (int j = 0; j < m; j++) A[i * m + j] += w * t[i] * t[j];
-        B[2 * i] += w * t[i] * ex;
-        B[2 * i + 1] += w * t[i] * ey;
-      }
+      vote *v = &votes[n++];
+      v->x = (float)((yy * xe - xy * ye) / det2) / FINE;
+      v->y = (float)((xx * ye - xy * xe) / det2) / FINE;
+      v->w = w > 0 ? w * w : 0;
+      terms((zx + .5f) * 2 / zones - 1, (zy + .5f) * 2 / zones - 1, v->t);
     }
-  for (int i = 0; i < m; i++) A[i * m + i] += 1e-4;
   moved = 9;
-  if (cholesky(A, m, B, 2)) {
+  if (agree(votes, n, B)) {
     moved = 0;
     for (int i = 0; i < m; i++) {
       p->bx[i] += (float)B[2 * i];
@@ -812,32 +841,39 @@ static void pair(pairs *p, int c, int cell) {
 static double common(const pairs *p) { return p->n ? p->ab - p->a * p->b / p->n : 0; }
 // Does this photo show another picture than the photos so far? Two photos from the same place are alike whatever they show, because the
 // camera adds the same moire to both. How much, tell the reference modules that have the same colour. What the data modules have in common
-// beyond that comes from the data. In simulated photos of all kinds, sharp and blurred ones mixed, it was .49 to 1.33 times what the
-// reference modules have in common beyond that if the picture was the same, and -.02 to .07 times if it was another one.
+// beyond that comes from the data. In simulated photos of all kinds, sharp and blurred ones mixed, it was .48 to 1.60 times what the
+// reference modules have in common beyond that if the picture was the same, and -.04 to .13 times if it was another one.
+// Each of 5 x 5 regions is looked at by itself: a reflection takes the contrast from some of them, and among modules of the same colour, a
+// contrast that differs from place to place would look like something that the camera adds.
+enum { REGIONS = 5 };
+static int regionOf(int cell) { return cell / SIDE * REGIONS / SIDE * REGIONS + cell % SIDE * REGIONS / SIDE; }
 static int isAnother(void) {
+  static pairs same[REGIONS * REGIONS][512];
   double known = 0, shared = 0;
   for (int c = 0; c < 3; c++) {
-    static pairs same[512];
-    pairs all = {0}, data = {0};
+    pairs all[REGIONS * REGIONS] = {0}, data[REGIONS * REGIONS] = {0};
     memset(same, 0, sizeof same);
     for (int k = 0; k < pilots; k++) {
       const uint8_t *level = pilotLevel[theClass][k];
-      pair(&same[level[0] << 6 | level[1] << 3 | level[2]], c, pilotCell[k]);
-      pair(&all, c, pilotCell[k]);
+      int r = regionOf(pilotCell[k]);
+      pair(&same[r][level[0] << 6 | level[1] << 3 | level[2]], c, pilotCell[k]);
+      pair(&all[r], c, pilotCell[k]);
     }
     for (int k = 0; k < DATA; k++)  // those farthest from the reference modules, whose light spreads when the photo is blurred
-      if (dataCell[k] % SIDE % 6 < 2 && dataCell[k] / SIDE % 6 < 2) pair(&data, c, dataCell[k]);
-    double camera = 0, n = pilots;
-    for (int g = 0; g < 512; g++)
-      if (same[g].n) {
-        camera += common(&same[g]);
-        n--;
-      }
-    camera /= n;
-    known += common(&all) / pilots - camera;
-    shared += common(&data) / data.n - camera;
+      if (dataCell[k] % SIDE % 6 < 2 && dataCell[k] / SIDE % 6 < 2) pair(&data[regionOf(dataCell[k])], c, dataCell[k]);
+    for (int r = 0; r < REGIONS * REGIONS; r++) {
+      double camera = 0, n = all[r].n;
+      for (int g = 0; g < 512; g++)
+        if (same[r][g].n) {
+          camera += common(&same[r][g]);
+          n--;
+        }
+      camera /= n;
+      known += common(&all[r]) - all[r].n * camera;
+      shared += all[r].n * (common(&data[r]) / data[r].n - camera);
+    }
   }
-  return known > .15 * weightSum && shared < .25 * known;  // when the reference modules hardly fit, nothing can be said
+  return known > .15 * weightSum * pilots && shared < .25 * known;  // when the reference modules hardly fit, nothing can be said
 }
 void lux_reset(void) {
   layout();
@@ -863,6 +899,8 @@ static float compare(const photo *im, pose *p, float px, float enough) {  // fin
   bent = *p;
   return same;
 }
+
+static float quality(float (*sum)[GRID * GRID], float weight);  // how much can be read of this sum: see solve.h
 
 static int addPhoto(const photo *im) {
   layout();
@@ -948,7 +986,9 @@ static int addPhoto(const photo *im) {
       if (isAnother()) again = 0;
     }
     if (again && same < .3f) {  // the same picture, but one of the two is too poor to put them together exactly: the better one stays
-      if (fit(unit, 0, pilots, cls, 0, 0) <= fit(acc, 0, pilots, cls, 0, 0)) return info[LUX_STATE] = LUX_POOR;
+      takeFine(im, &p, px);
+      even();
+      if (quality(unit, 1) <= quality(acc, weightSum)) return info[LUX_STATE] = LUX_POOR;
       again = 0;
     }
     if (!again) added = 0;

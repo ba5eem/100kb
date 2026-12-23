@@ -53,6 +53,7 @@ static int uses, learns;
 static const float *light;  // the levels of the class that is being read, and their mean
 static float centreOf;
 static int bitsPer;
+static float total;  // what the light has to be divided by: the weight of all photos that it is the sum of
 KERNEL void against(const float *x, int m, double *out) {  // products of one row with the first m rows of X, over a batch
   int j = 0;
   for (; j + 4 <= m; j += 4) {
@@ -77,14 +78,19 @@ KERNEL void against(const float *x, int m, double *out) {  // products of one ro
     out[j] += p[0] + p[1] + p[2] + p[3];
   }
 }
-static void plan(void) {
+static void plan(float (*sum)[GRID * GRID], float weight) {  // for reading this light
+  bitsPer = codeOf(theClass)->bits;
+  light = lights[bitsPer];
+  centreOf = 0;
+  for (int k = 0; k < 8; k++) centreOf += light[k] / 8;
+  total = weight;
   int n = 0, far = (int)set[REACH], farSquare = (int)set[REACH_SQUARES], ring = (int)set[REACH_NEIGHBOURS];
   for (int p = 0; p < 6; p++)
     for (int b = -5; b <= 5; b++)
       for (int a = -5; a <= 5; a++)
         if (a * a + b * b <= (p < 3 ? far : farSquare) && n < FMAX) {
           where[n] = b * GRID + a;
-          plane[n++] = acc[p];
+          plane[n++] = sum[p];
         }
   F0 = n;
   n = 0;
@@ -110,7 +116,7 @@ static void plan(void) {
     }
 }
 KERNEL void gather(const int32_t *cells, int n, int neighbours) {  // one batch of modules, a row for each number
-  float iw = 1 / weightSum;
+  float iw = 1 / total;
   int at[BATCH];
   for (int k = 0; k < n; k++) at[k] = fineIndex(cells[k]);
   for (int f = 0; f < F0; f++) {
@@ -231,6 +237,27 @@ static void scatter(float *err) {  // how far the reference modules end up from 
     }
     err[c] = (float)(e / pilots);
   }
+}
+// About how many bits of each data module can be read, without trying it. The filter learns from seven eighths of the reference modules at a
+// time and is tried on the others: how far they end up from what they show tells how many levels can be told apart. Region by region, because
+// some may be hidden. Blurred photos turn out better than this in the end, by up to 2 bits, because the filter goes on learning.
+static float quality(float (*sum)[GRID * GRID], float weight) {
+  plan(sum, weight);
+  uses = 0;  // the other modules do not matter here
+  if (!learn(0, set[RIDGE_FIRST], 0)) return 0;
+  float spread = 0, bits = 0;
+  for (int k = 0; k < 8; k++) spread += (light[k] - centreOf) * (light[k] - centreOf) / 8;
+  for (int c = 0; c < 3; c++) {
+    float err[REGIONS * REGIONS] = {0}, n[REGIONS * REGIONS] = {0};
+    for (int k = 0; k < pilots; k++) {
+      float d = out[c][pilotCell[k]] - lights[3][pilotLevel[theClass][k][c]];
+      int r = regionOf(pilotCell[k]);
+      err[r] += d * d;
+      n[r]++;
+    }
+    for (int r = 0; r < REGIONS * REGIONS; r++) bits += minf(maxf(.7213f * flog(spread * n[r] / err[r]), 0), bitsPer);  // log2(..) / 2
+  }
+  return bits / (REGIONS * REGIONS);
 }
 
 // ---- 5. from light to probabilities: where each level lies in this region, how much it scatters, and how the errors of the colours hang
@@ -653,11 +680,7 @@ const uint8_t *lux_payload(void) { return payload; }
 int lux_solve(int loops) {
   if (!added) return 0;
   const graph *g = codeOf(theClass);
-  bitsPer = g->bits;
-  light = lights[bitsPer];
-  centreOf = 0;
-  for (int k = 0; k < 8; k++) centreOf += light[k] / 8;
-  plan();
+  plan(acc, weightSum);
   covariance();
   float var[3];
   info[LUX_ROUNDS] = 0;

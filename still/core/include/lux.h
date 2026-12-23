@@ -15,8 +15,8 @@ int lux_class_bytes(int cls);
 int lux_encode(int cls, const uint8_t *payload, uint8_t *rgb);  // payload: lux_class_bytes(cls) bytes; rgb: 380 x 380 x 3 bytes; 1: drawn
 
 // ---- reading: photos, screenshots or camera frames of ONE picture are added up until its content comes out. With the first good photo of
-// another picture the sum starts over: LUX_COUNT goes back to 1. So it does when the sum is so blurred that a photo of the same picture
-// cannot be fitted to it, and the photo is better
+// another picture the sum starts over: LUX_COUNT goes back to 1. So it does with a photo of the same picture that shows more than the sum,
+// but cannot be fitted to it, because the photos so far are too blurred
 void lux_reset(void);  // forget everything that has been added
 enum {
   LUX_NOTHING = 0,  // no picture found

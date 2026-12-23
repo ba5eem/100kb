@@ -50,8 +50,8 @@ public struct LuxInfo: Equatable, Sendable {
     /// Of the last photo that was added; nil when the reader does not say.
     public var sharpness: Sharpness?
 
-    /// Photos added. It goes back to 1 when another picture has come into view, or a photo that is much better than those so far: the reader
-    /// starts over by itself.
+    /// Photos added. It goes back to 1 when another picture has come into view, or a photo that shows more than those so far but cannot be put
+    /// together with them: the reader starts over by itself.
     public var count = 0
     /// Bits per module that got through at the last try to solve, and how many the content takes. `need` is 0 before the first try.
     public var bits = 0.0

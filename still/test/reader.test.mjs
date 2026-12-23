@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { packPayload } from '../js/payload.js';
 import { ADDED, NOTHING, POOR } from '../js/reader.js';
-import { blurred, covered, newReader, photo, planes, sha256, spotted, striped, testBytes, testPayload, wavy, within } from './pictures.mjs';
+import { blurred, covered, developed, newReader, photo, planes, sha256, spotted, striped, testBytes, testPayload, wavy, within } from './pictures.mjs';
 
 const reader = await newReader();
 beforeEach(() => reader.reset());
@@ -77,6 +77,43 @@ test('a first photo that is far out of focus gives way to a sharp one, and does 
   }
   assert.equal(reader.solve(), true);
   assert.equal(sha256(reader.payload()), sha256(testPayload(0)));
+});
+
+test('of two photos that cannot be put together, the one that shows more stays, whichever came first', () => {
+  const picture = photo(0, { background: [255, 255, 255] });
+  const [sharp, soft] = [developed(picture), blurred(picture, 2.6)];
+  const [bits, fewer] = [sharp, soft].map((shot) => {
+    reader.reset();
+    add(shot);
+    reader.solve();
+    return reader.info.bits;
+  });
+  assert.ok(bits > fewer + 0.5, `the sharp one shows ${bits} bits, the soft one ${fewer}`);
+  for (const [shots, states] of [[[sharp, soft], [ADDED, POOR]], [[soft, sharp], [ADDED, ADDED]]]) {
+    reader.reset();
+    assert.deepEqual(shots.map(add), states);
+    assert.equal(reader.info.count, 1);
+  }
+});
+
+test('a reflection that hides a third of the picture does not make it look like another one', () => {
+  const [picture, other] = [testPayload(0), testPayload(0).reverse()].map((payload) => {
+    return covered(photo(0, { background: [255, 255, 255], payload }), { share: 0.55, colour: [255, 255, 255] });
+  });
+  for (const [shot, count] of [[picture, 1], [picture, 2], [picture, 3], [other, 1]]) {
+    assert.equal(add(shot), ADDED);
+    assert.equal(reader.info.count, count);
+  }
+});
+
+test('photos are put together exactly although a reflection stays in its place when the hand moves', () => {
+  for (const n of [0, 1, 2]) {
+    const view = within(photo(2, { scale: 3, margin: 0 }), { width: 1220, height: 1220, x: 50 - 5 * n, y: 50 - 2 * n });
+    assert.equal(add(covered(view, { share: 0.45, colour: [255, 255, 255] })), ADDED);
+  }
+  assert.equal(reader.info.count, 3);
+  assert.equal(reader.solve(), true);
+  assert.equal(sha256(reader.payload()), sha256(testPayload(2)));
 });
 
 for (const [classIndex, share, colour] of [[0, 0.3, [242, 242, 247]], [2, 0.4, [28, 28, 30]], [5, 0.4, [242, 242, 247]], [5, 0.4, [250, 250, 250]]]) {
