@@ -122,6 +122,28 @@ async function check(name, ok, details) {
   await tell('check', { name, ok: !!ok, details });
 }
 
+/** Chooses a recording that this machine serves, as a person does in the photo library. */
+async function choose(clip) {
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([await (await fetch(clip)).blob()], clip.slice(1), { type: 'video/quicktime' }));
+  $('recording').files = transfer.files;
+  $('recording').dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/**
+ * Stops the recording and starts it again, over and over, as a phone does when something else comes up. After that,
+ * Safari may say that it plays, while it stands still.
+ */
+async function disturb() {
+  await until(() => $('video').currentTime > 0.5, 20);
+  for (let i = 0; i < 12 && report().phase === 'scanning'; i++) {
+    $('video').pause();
+    await pause(20);
+    $('video').play().catch(() => {});
+    await pause(120);
+  }
+}
+
 /** Waits for a file and compares it with the one that was sent. */
 async function receives(label, expected, seconds) {
   const started = performance.now();
@@ -187,17 +209,20 @@ async function main() {
 
   // Recordings, as the Camera app makes them.
   const sample = toHex(sha256(randomBytes(2026, 102400)));
-  for (const clip of await (await fetch('/clips')).json()) {
+  const clips = await (await fetch('/clips')).json();
+  for (const clip of clips) {
     $('again').click();
     $('stop').click();
-    const transfer = new DataTransfer();
-    transfer.items.add(new File([await (await fetch(clip)).blob()], clip.slice(1), { type: 'video/quicktime' }));
-    $('recording').files = transfer.files;
-    $('recording').dispatchEvent(new Event('change', { bubbles: true }));
+    await choose(clip);
     await until(() => report().progress && report().progress.rank > 15, 30);
     await tell('shot', { name: `reading-${clip.slice(1).replace(/\W+/g, '-')}` });
     await receives(`100 KiB from ${clip.slice(1)}`, sample, 120);
   }
+  $('again').click();
+  $('stop').click();
+  await choose(clips[0]);
+  await disturb();
+  await receives(`100 KiB from ${clips[0].slice(1)}, stopped and started over and over`, sample, 120);
   await tell('end', { failures });
 }
 

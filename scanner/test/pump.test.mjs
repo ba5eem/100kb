@@ -25,13 +25,17 @@ class FakeVideo {
   }
 }
 
-/** Stands in for a <canvas>, and notes in `log` what is drawn on it. */
+/** Stands in for a <canvas>, and notes in `log` what is drawn on it. The left edge of its pictures is always black. */
 const fakeCanvas = (log) => ({
   width: 0,
   height: 0,
   getContext: () => ({
     drawImage: (video, ...area) => log.push(area),
-    getImageData: (x, y, width, height) => ({ data: new Uint8ClampedArray(width * height * 4).fill(brightness & 255) }),
+    getImageData(x, y, width, height) {
+      const data = new Uint8ClampedArray(width * height * 4).fill(brightness & 255);
+      for (let row = 0; row < height; row++) data.fill(0, row * width * 4, row * width * 4 + 4);
+      return { data };
+    },
   }),
 });
 
@@ -45,7 +49,7 @@ function pumpOf(video, { areas = [middleSquare], isRecording = false } = {}) {
   const sent = [];
   const shown = [];
   const view = fakeCanvas(shown);
-  const pump = new FramePump({ video, view, areas, resume: isRecording ? () => video.play() : null, send: (picture) => sent.push(picture) });
+  const pump = new FramePump({ video, view, areas, isRecording, send: (picture) => sent.push(picture) });
   return { pump, sent, shown, view };
 }
 
@@ -67,22 +71,16 @@ test('from the camera, pictures that the reader has no time for are skipped', ()
   assert.equal(sent.length, 3, 'nothing is taken after stop()');
 });
 
-test('a recording waits for the reader instead, and the pictures it still delivers are not lost', () => {
+test('a recording gets a longer queue, and is never paused: Safari may not go on after that', () => {
   const video = new FakeVideo(1920, 1080);
   const { pump, sent } = pumpOf(video, { areas: [wholePicture], isRecording: true });
   pump.start();
-  video.showFrame();
+  for (let i = 0; i < 8; i++) video.showFrame();
+  assert.equal(sent.length, 5);
   assert.equal(video.paused, false);
-  video.showFrame();
-  assert.equal(video.paused, true);
-  assert.equal(pump.held, true);
-  video.showFrame();
-  assert.equal(sent.length, 3);
   pump.answered(sent[0].id, true);
-  assert.equal(video.paused, true, 'two are still waiting');
-  pump.answered(sent[1].id, true);
-  assert.equal(video.paused, false);
-  assert.equal(pump.held, false);
+  video.showFrame();
+  assert.equal(sent.length, 6);
   pump.stop();
 });
 
@@ -210,29 +208,35 @@ test('a picture that is still the same is not read again', (t) => {
   pump.start();
   for (let i = 0; i < 5; i++) repaint();
   assert.equal(sent.length, 1);
-  assert.equal(video.paused, false, 'so the recording need not wait for the reader');
   brightness = 2;
   repaint();
   assert.equal(sent.length, 2);
   pump.stop();
 });
 
-test('a recording that is still loading, or waits for the reader, has not fallen silent', (t) => {
+test('sees a new picture as a new one, however wide it is', (t) => {
+  clock(t);
+  for (let width = 990; width <= 1004; width++) {
+    const video = new FakeVideo(width, 1200);
+    const { pump, sent } = pumpOf(video, { areas: [wholePicture], isRecording: true });
+    pump.start();
+    video.showFrame();
+    video.showFrame();
+    assert.equal(sent.length, 2, `${width} pixels wide`);
+    pump.stop();
+  }
+});
+
+test('a recording that is still loading has not fallen silent', (t) => {
   const pass = clock(t);
   const repaint = repaints();
   const video = new FakeVideo(1080, 1080);
   video.readyState = 1;
-  const { pump, sent } = pumpOf(video, { isRecording: true });
+  const { pump } = pumpOf(video, { isRecording: true });
   pump.start();
   wait(pump, pass, 3000);
   assert.equal(repaint.wanted, 0);
   video.readyState = 4;
-  video.showFrame();
-  video.showFrame();
-  assert.equal(pump.held, true);
-  wait(pump, pass, 3000);
-  assert.equal(repaint.wanted, 0);
-  for (const { id } of sent) pump.answered(id, true);
   wait(pump, pass, 1200);
   assert.equal(repaint.wanted, 1);
   pump.stop();
@@ -257,20 +261,6 @@ test('knows for how long the reader has not answered', (t) => {
   pump.answered(sent[1].id, false);
   pass(500);
   assert.equal(pump.unansweredFor, 0);
-  pump.stop();
-});
-
-test('a recording that has come to its end is not started again', () => {
-  const video = new FakeVideo(1080, 1080);
-  const { pump, sent } = pumpOf(video, { isRecording: true });
-  pump.start();
-  video.showFrame();
-  video.showFrame();
-  assert.equal(video.paused, true);
-  video.ended = true;
-  for (const { id } of sent) pump.answered(id, true);
-  assert.equal(video.paused, true, 'play() would begin at the start');
-  assert.equal(pump.held, false);
   pump.stop();
 });
 

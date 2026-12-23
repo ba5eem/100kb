@@ -12,10 +12,10 @@ const BUILD = '__BUILD__';
 
 /** New pieces per second are averaged over this long. */
 const RATE_SECONDS = 3;
-/** When a camera has delivered nothing new for so many seconds, it is woken up; and after so many, given up. */
+/** When the video has stood still for so many seconds, it is started anew: the camera once, a recording several times. */
 const REVIVE_AFTER = 2;
+/** After so many seconds it is given up. A large recording takes a moment to start. */
 const FROZEN_AFTER = 6;
-/** The same for a recording. A large one takes a moment to start. */
 const STUCK_AFTER = 12;
 /** The QR reader is there in well under a second, or never. */
 const READER_LATE_MS = 20000;
@@ -53,7 +53,7 @@ const state = {
   transfer: 0, // goes up when the receiver starts over; answers about an earlier transfer are ignored
   over: false, // the transfer has ended: the next scan begins another
   needsTap: false, // the browser wants a tap before it plays the recording
-  revived: false, // the camera has been woken up, and nothing has moved since
+  revivals: 0, // how often the video has been started anew since it last moved
   since: 0, // when scanning began or was taken up again
   progress: null, // what the receiver has. It is kept when scanning stops
   firstReadAt: 0,
@@ -209,14 +209,14 @@ async function startRecording(file) {
   playRecording();
 }
 
-/** Plays it from where it is. The pump stops it now and then, to wait for the reader, and calls this to go on. */
+/** Plays it from where it is. */
 async function playRecording() {
   const { attempt } = state;
   state.needsTap = false;
   try {
     await els.video.play();
   } catch (error) {
-    if (attempt !== state.attempt || error.name === 'AbortError') return; // stopped, or held until the reader catches up
+    if (attempt !== state.attempt || error.name === 'AbortError') return; // stopped, or started anew
     if (error.name === 'NotAllowedError') {
       state.needsTap = true;
       render();
@@ -224,6 +224,14 @@ async function playRecording() {
     }
     cannotPlay(`${error.name}: ${error.message}`);
   }
+}
+
+/** Safari may say that a recording plays while it stands still, above all after a pause. Finding the place anew helps. */
+function nudgeRecording() {
+  const { currentTime } = els.video;
+  els.video.pause();
+  els.video.currentTime = currentTime;
+  playRecording();
 }
 
 function cannotPlay(reason) {
@@ -240,7 +248,7 @@ function scan(areas) {
     video: els.video,
     view: els.view,
     areas,
-    resume: state.source === 'recording' ? playRecording : null,
+    isRecording: state.source === 'recording',
     send: (picture) => reader.worker.postMessage({ type: 'picture', transfer, ...picture }, [picture.pixels]),
   });
   state.pump.start();
@@ -248,7 +256,7 @@ function scan(areas) {
   state.since = performance.now();
   state.arrivals = [];
   state.notice = '';
-  state.revived = false;
+  state.revivals = 0;
   keepAwake();
   render();
 }
@@ -363,10 +371,11 @@ function tick() {
     return;
   }
   if (still < 1) {
-    state.revived = false;
-  } else if (camera && still > REVIVE_AFTER && !state.revived) {
-    state.revived = true;
-    camera.revive();
+    state.revivals = 0;
+  } else if (still > REVIVE_AFTER * (state.revivals + 1) && state.revivals < (camera ? 1 : 5)) {
+    state.revivals++;
+    if (camera) camera.revive();
+    else nudgeRecording();
   } else if (camera ? still > FROZEN_AFTER && !pump.isDark : still > STUCK_AFTER) {
     stats.error = `nothing new for ${Math.round(still)} s`;
     stop();
@@ -529,7 +538,7 @@ function onVisibility() {
   if (document.visibilityState === 'visible' && state.phase === 'scanning') {
     state.pump.allIsWell();
     if (state.camera) state.camera.revive();
-    else if (!state.pump.held && !state.needsTap && !els.video.ended) playRecording();
+    else if (!state.needsTap && !els.video.ended) playRecording();
   }
   keepAwake();
 }

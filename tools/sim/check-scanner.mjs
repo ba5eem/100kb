@@ -3,7 +3,8 @@
 // a recording to read. The page has to hand back the exact file:
 //
 //   - live from the camera, with the default codes and with the densest, and save it unchanged;
-//   - from a recording, also when the first one was cut short;
+//   - from a recording, also when the first one was cut short, when it stands still although the browser says that
+//     it plays, and when the phone is too slow to read all of it in one go;
 //   - from an iPhone's recording of its own screen, on which the sender page plays;
 //   - without taking the file that has just arrived for a new one;
 //   - also when the browser does not announce the pictures of the video, as Safari sometimes does not;
@@ -178,6 +179,10 @@ async function recordingOf(film, name, { rate = 30, pictures = 9999, change = []
   return out;
 }
 
+/** A recording of the whole transfer, made when it is first needed. */
+let whole = null;
+const wholeRecording = () => (whole ??= shoot('dense').then((film) => recordingOf(film, 'whole')));
+
 /**
  * What the screen recorder of an iPhone makes of the sender page. It writes a picture when something on the screen
  * changes, so every code is there only once.
@@ -238,8 +243,8 @@ async function dense({ page, receives }) {
 
 async function recordings({ page, check, says, detail, receives, shot, report }) {
   const film = await shoot('dense');
-  const [whole, cutShort, small, nothing] = await Promise.all([
-    recordingOf(film, 'whole'),
+  const [complete, cutShort, small, nothing] = await Promise.all([
+    wholeRecording(),
     recordingOf(film, 'cut-short', { pictures: 45 }), // a second and a half
     recordingOf(film, 'small', { pictures: 30, change: ['-vf', 'scale=480:-2'] }), // as Take Video in the file chooser makes them
     recordingOf(film, 'nothing', { pictures: 30, change: ['-vf', 'crop=600:1080:0:0,scale=1080:-2'] }), // the table beside the screen
@@ -255,11 +260,11 @@ async function recordings({ page, check, says, detail, receives, shot, report })
   await shot('cut-short');
   const { rank, blockCount } = (await report()).progress;
   check(rank > 0 && rank < blockCount, `${rank} of ${blockCount} pieces after a second and a half`);
-  await choose(whole);
+  await choose(complete);
   if (!(await receives(sample, 'sample-100KiB.bin', 25))) return '';
   // the same recording again is a wish, not an accident
   await page.click('#again');
-  await choose(whole);
+  await choose(complete);
   await receives(sample, 'sample-100KiB.bin', 25);
   return `${rank} of ${blockCount} pieces from the first second and a half, the rest from the next one`;
 }
@@ -279,7 +284,7 @@ async function silent({ page, check, receives, report }) {
   if (!(await receives(sample, 'sample-100KiB.bin', 15))) return '';
   await page.click('#again');
   await page.click('#stop');
-  await page.setInputFiles('#recording', await recordingOf(await shoot('dense'), 'silent'));
+  await page.setInputFiles('#recording', await wholeRecording());
   if (!(await receives(sample, 'sample-100KiB.bin', 25))) return '';
   const { pictures, recording } = await report();
   const read = Object.values(pictures).reduce((sum, count) => sum + count, 0);
@@ -289,6 +294,41 @@ async function silent({ page, check, receives, report }) {
 
 function withoutAnnouncements() {
   HTMLVideoElement.prototype.requestVideoFrameCallback = () => 1;
+}
+
+async function standstill({ page, receives }) {
+  await page.setInputFiles('#recording', await wholeRecording());
+  const file = await receives(sample, 'sample-100KiB.bin', 25);
+  return file ? 'started anew twice' : '';
+}
+
+/** A Safari that says it plays a recording, and does so only the third time. */
+function withStandstill() {
+  const { play } = HTMLMediaElement.prototype;
+  let times = 0;
+  HTMLMediaElement.prototype.play = async function () {
+    if (++times > 2) await play.call(this);
+  };
+}
+
+async function slow({ page, check, receives, report }) {
+  await page.setInputFiles('#recording', await wholeRecording());
+  if (!(await receives(sample, 'sample-100KiB.bin', 50))) return '';
+  const { pictures, recording } = await report();
+  const read = Object.values(pictures).reduce((sum, count) => sum + count, 0);
+  const passes = read / (recording.seconds * 6);
+  check(passes > 1, `the ${read} pictures that were read fit into one pass, so this shows nothing`);
+  return `${read} pictures read, about ${passes.toFixed(1)} passes`;
+}
+
+/** A phone that needs a sixth of a second for a picture. */
+function withSlowReader() {
+  const { postMessage } = Worker.prototype;
+  let turn = Promise.resolve();
+  Worker.prototype.postMessage = function (message, ...rest) {
+    if (message.type !== 'picture') return postMessage.call(this, message, ...rest);
+    turn = turn.then(() => new Promise((done) => setTimeout(done, 1000 / 6))).then(() => postMessage.call(this, message, ...rest));
+  };
 }
 
 async function gone({ page, check, says }) {
@@ -375,9 +415,9 @@ const groups = [
     lockdown: { before: withLockdown, steps: lockdown },
     gone: { film: 'dense', before: withDeadReader, steps: gone },
   },
-  { silent: { film: 'dense', before: withoutAnnouncements, steps: silent } },
+  { silent: { film: 'dense', before: withoutAnnouncements, steps: silent }, slow: { before: withSlowReader, steps: slow } },
   { recordings: { film: 'dense', steps: recordings } },
-  { screen: { steps: screen } },
+  { screen: { steps: screen }, standstill: { before: withStandstill, steps: standstill } },
 ];
 const names = groups.flatMap((group) => Object.keys(group));
 const unknown = (only || []).filter((name) => !names.includes(name));

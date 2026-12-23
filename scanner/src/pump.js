@@ -1,9 +1,12 @@
 // Takes pictures from a playing <video>, the camera or a recording, shows them in the finder, and hands them to
-// the reader, never more than it can keep up with.
+// the reader. What the reader has no time for is skipped.
 
 /** Pictures handed over and not answered yet. Two keep the reader busy without a pause between them. */
 const WAITING_LIMIT = 2;
-/** A recording is stopped at that point, but it still delivers a few pictures until it stands still. */
+/**
+ * A recording comes to an end, so fewer of its pictures should be skipped when the reader is late for once. It is
+ * not paused meanwhile: Safari does not always play on after that, although it says so.
+ */
 const WAITING_LIMIT_OF_RECORDING = 5;
 
 /**
@@ -40,11 +43,14 @@ export const middleSquare = (width, height) => squareOf(width, height, 1);
 
 export const wholePicture = (width, height) => ({ x: 0, y: 0, width, height });
 
-/** `print` changes when the picture does: a working camera never delivers the same picture twice, except in the dark. */
-function sample(pixels) {
+/**
+ * `print` changes when the picture does: a working camera never delivers the same picture twice, except in the
+ * dark. It is taken from two pixels in every row, each time a little further to the right.
+ */
+function sample(pixels, width) {
   let print = 0;
   let brightest = 0;
-  for (let i = 0; i < pixels.length; i += 4 * 997) {
+  for (let i = 0; i < pixels.length; i += 4 * ((width >> 1) + 61)) {
     print = (Math.imul(print, 31) + pixels[i]) | 0;
     if (pixels[i] > brightest) brightest = pixels[i];
   }
@@ -66,28 +72,27 @@ export class FramePump {
    * @param {(picture: {id: number, width: number, height: number, pixels: ArrayBuffer}) => void} p.send
    * @param {Array<(width: number, height: number) => object>} p.areas  the parts of the picture to look at. The
    *        finder shows the first; the pump moves on to the next when a part brings nothing
-   * @param {(() => void)|null} p.resume  for a recording: plays it on after the pump has stopped it, to wait for the
-   *        reader. Of a camera, which has none, pictures are skipped instead
+   * @param {boolean} [p.isRecording]  the video is one, and not the camera
    */
-  constructor({ video, view, send, areas, resume = null }) {
+  constructor({ video, view, send, areas, isRecording = false }) {
     this.video = video;
     this.view = view;
     this.viewContext = view.getContext('2d');
     this.send = send;
     this.areas = areas;
-    this.resume = resume;
+    this.isRecording = isRecording;
+    this.limit = isRecording ? WAITING_LIMIT_OF_RECORDING : WAITING_LIMIT;
     this.canvas = document.createElement('canvas');
     this.context = this.canvas.getContext('2d', { alpha: false, willReadFrequently: true });
     this.area = 0;
     this.misses = 0; // pictures in a row that could not be read
     this.waiting = new Map(); // id of a picture -> which area it shows, and when it was sent
-    this.held = false; // the recording stands still until the reader catches up
     this.frames = 0; // pictures the video has shown
     this.grabMs = 0; // recent average time to copy one picture out of the video
     this.lastPrint = null;
     this.lastTime = -1; // of the recording
     this.sawDark = false; // the last picture was black
-    this.movedAt = 0; // when things last went on: a new picture, an answer
+    this.movedAt = 0; // when the video last went on
     this.frameAt = 0; // when the browser last announced a picture
     this.watchedAt = 0;
     this.listening = false; // the browser has been asked to announce the next picture
@@ -106,7 +111,6 @@ export class FramePump {
 
   stop() {
     this.running = false;
-    this.held = false;
     this.poll(false);
   }
 
@@ -133,11 +137,10 @@ export class FramePump {
     const wasAsleep = now - this.watchedAt > ASLEEP_MS;
     this.watchedAt = now;
     if (wasAsleep) this.allIsWell();
-    // There is nothing to announce while a recording waits for the reader, or before the first picture has loaded.
-    if (this.held || this.video.readyState < 2) this.frameAt = now;
+    if (this.video.readyState < 2) this.frameAt = now; // there is nothing to announce before the first picture has loaded
     if (now - this.frameAt > SILENT_MS) this.poll(true);
     // While the reader has all it can take, no picture is looked at, and so it cannot be said whether they move.
-    if (this.waiting.size >= WAITING_LIMIT) this.movedAt = now;
+    if (this.waiting.size >= this.limit) this.movedAt = now;
     return (now - this.movedAt) / 1000;
   }
 
@@ -171,15 +174,10 @@ export class FramePump {
     const { videoWidth, videoHeight } = this.video;
     if (!videoWidth || !videoHeight) return;
     this.frames++;
-    if (this.resume && this.video.currentTime !== this.lastTime) this.movedAt = performance.now();
+    if (this.isRecording && this.video.currentTime !== this.lastTime) this.movedAt = performance.now();
     this.lastTime = this.video.currentTime;
     this.show(this.areas[0](videoWidth, videoHeight));
-    if (this.waiting.size >= (this.resume ? WAITING_LIMIT_OF_RECORDING : WAITING_LIMIT)) return;
-    this.grab(this.areas[this.area](videoWidth, videoHeight));
-    if (this.resume && this.waiting.size >= WAITING_LIMIT && !this.held && !this.video.ended) {
-      this.held = true;
-      this.video.pause();
-    }
+    if (this.waiting.size < this.limit) this.grab(this.areas[this.area](videoWidth, videoHeight));
   }
 
   show({ x, y, width, height }) {
@@ -198,7 +196,7 @@ export class FramePump {
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
     const now = performance.now();
     this.grabMs = this.grabMs ? this.grabMs * 0.9 + (now - started) * 0.1 : now - started;
-    const { print, isDark } = sample(pixels);
+    const { print, isDark } = sample(pixels, canvas.width);
     if (print === this.lastPrint) return; // the same picture, or still nothing
     if (!isDark) this.movedAt = now;
     this.lastPrint = print;
@@ -213,17 +211,12 @@ export class FramePump {
     if (!this.waiting.has(id)) return;
     const { area } = this.waiting.get(id);
     this.waiting.delete(id);
-    if (this.resume) this.movedAt = performance.now();
     if (area === this.area) {
       this.misses = wasRead ? 0 : this.misses + 1;
       if (this.misses >= MISSES_BEFORE_MOVING) {
         this.area = (this.area + 1) % this.areas.length;
         this.misses = 0;
       }
-    }
-    if (this.held && this.running && this.waiting.size < WAITING_LIMIT) {
-      this.held = false;
-      if (!this.video.ended) this.resume(); // at the end, it would begin at the start again
     }
   }
 }
