@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirGap QR scanner</title>
+<meta name="claude:search" content="AirGap QR scanner reads the animated QR code of the AirGap QR sender with an iPhone's camera, or from a video recording of it, and rebuilds the file on the phone. Start the camera, hold the code inside the square until the outline closes, then save the file or copy the text. A dark, phone-sized page with a square finder on top; the result appears as a white slip with the file's SHA-256. Also called an animated QR reader, fountain-code QR receiver or optical data link.">
+<meta name="theme-color" content="#0f1316">
+<meta name="format-detection" content="telephone=no">
+<!-- Single file, no network: every script, style, font and the QR reader itself is inline. -->
+<!--__NOTICES__-->
+<style>
+/*__APP_CSS__*/
+</style>
+</head>
+<body>
+<main>
+  <header class="masthead">
+    <h1>AirGap QR</h1>
+    <p>scanner</p>
+  </header>
+
+  <section id="scan" aria-labelledby="title">
+    <div class="finder" id="finder">
+      <video id="video" playsinline muted disablepictureinpicture aria-hidden="true" tabindex="-1"></video>
+      <canvas id="view" width="1" height="1" role="img" aria-label="What the scanner sees"></canvas>
+      <svg class="outline" viewBox="0 0 100 100" aria-hidden="true">
+        <path class="mark casing" d="M4 20V4h16M80 4h16v16M96 80v16H80M20 96H4V80" />
+        <path class="mark" d="M4 20V4h16M80 4h16v16M96 80v16H80M20 96H4V80" />
+        <path class="fill" id="outline" pathLength="100" d="M4 4H96V96H4Z" />
+      </svg>
+      <div class="start" id="start">
+        <button type="button" class="button primary" id="camera">Start the camera</button>
+        <input type="file" id="recording" class="visually-hidden" accept="video/*">
+        <label class="button" for="recording" id="recording-label">Choose a recording</label>
+      </div>
+      <div class="start" id="tap" hidden>
+        <button type="button" class="button primary" id="play">Read the recording</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="heading" role="status">
+        <h2 id="title" tabindex="-1">Scan the moving code</h2>
+        <p id="detail">Show it with AirGap QR sender on another screen. The file is put together on this phone and goes nowhere else.</p>
+        <ul id="tips" hidden></ul>
+      </div>
+      <div class="progress" id="progress" role="progressbar" aria-label="Transfer" aria-valuemin="0" aria-valuemax="100" hidden>
+        <p class="figure" id="percent">0%</p>
+        <p id="pieces"></p>
+        <p id="pace"></p>
+      </div>
+      <button type="button" class="button" id="stop" hidden>Stop</button>
+    </div>
+
+    <details id="how">
+      <summary>How to use a recording</summary>
+      <ol>
+        <li>In the Camera app, choose Video, then 2×.</li>
+        <li>Hold the phone about 25 cm (10 inches) away. The code should fill most of the width.</li>
+        <li>Hold still and record for 20 seconds.</li>
+        <li>Here, tap Choose a recording, then Photo Library. The iPhone may need a moment to prepare the video.</li>
+      </ol>
+      <p>Do not choose Take Video there: it makes a picture too small to read. A screen recording of the sender page works too.</p>
+    </details>
+  </section>
+
+  <section id="result" class="slip" aria-labelledby="result-title" hidden>
+    <h2 id="result-title" tabindex="-1">File received</h2>
+    <p class="name" id="r-name"></p>
+    <p class="facts" id="r-facts"></p>
+    <img id="r-image" alt="The received picture" hidden>
+    <pre id="r-text" tabindex="0" aria-label="Beginning of the text" hidden></pre>
+    <p class="hint" id="r-partial" hidden>Only the beginning is shown. Copy text copies all of it.</p>
+    <div class="actions">
+      <button type="button" class="button primary" id="save">Save file</button>
+      <button type="button" class="button" id="download" hidden>Download</button>
+      <button type="button" class="button" id="copy" hidden>Copy text</button>
+    </div>
+    <p class="hint" id="r-note" role="status"></p>
+    <h3>SHA-256</h3>
+    <p class="hash" id="r-hash"></p>
+    <p class="hint">The content matches this hash. If the sender page shows the same one, this is the same file.</p>
+    <button type="button" class="button" id="again">Scan another file</button>
+  </section>
+
+  <details id="details">
+    <summary>Details</summary>
+    <dl id="figures"></dl>
+    <button type="button" class="button" id="report">Copy these details</button>
+    <p class="hint" id="report-note" role="status">They say how well the scan went, not what was received.</p>
+  </details>
+</main>
+<noscript><p>This page needs JavaScript to read the code. Open it in Safari.</p></noscript>
+<script type="text/plain" id="reader-wasm">/*__READER_WASM__*/</script>
+<script>
+/*__APP_JS__*/
+</script>
+</body>
+</html>
