@@ -140,6 +140,32 @@ final class PlaceTests: XCTestCase {
         for now in [1.0, 1.5, 2] { XCTAssertTrue(film(picture, at: now).isRepeat) }
         for now in [2.5, 3.5, 4.5, 5.5, 6.5] { _ = film(nothing, at: now) }
         XCTAssertEqual(try outcomes(), ["nothing", "nothing"])
+
+        let next = TestPhoto(5)
+        var hidden = next
+        hidden.cover(0.8)
+        func showTheFirstOneAgain() {
+            reader.queue.sync { scan.begin(after: SHA256.hash(content)) }
+            for now in [10.0, 10.5] { XCTAssertTrue(film(picture, at: now).isRepeat) }
+        }
+        // Another one follows at once.
+        showTheFirstOneAgain()
+        _ = film(next, at: 11)
+        XCTAssertEqual(try outcomes(), ["added"])
+        // The first one is given up unread, because what is in view now cannot be made out.
+        reader.queue.sync {
+            scan.begin()
+            for step in 0..<3 { _ = picture.withPlanes(.nv12, bt601: true) { scan.add($0, at: 0.3 * Double(step)) } }
+            for step in 3..<20 { _ = hidden.withPlanes(.nv12, bt601: true) { scan.add($0, at: 0.3 * Double(step)) } }
+        }
+        XCTAssertEqual(try outcomes(), ["poor", "poor"])
+        // The next one is in a photo that somebody has chosen.
+        reader.queue.sync {
+            scan.begin()
+            for step in 0..<3 { _ = picture.withPlanes(.nv12, bt601: true) { scan.add($0, at: 0.3 * Double(step)) } }
+            _ = next.rgba.withUnsafeBytes { scan.add(rgba: $0, width: next.width, height: next.height, stride: 4 * next.width, isFirst: true, at: 1) }
+        }
+        XCTAssertEqual(try outcomes(), [])
     }
 
     /// A file that is too large to be sent on is of no use to anybody.

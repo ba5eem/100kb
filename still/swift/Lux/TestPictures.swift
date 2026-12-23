@@ -47,6 +47,11 @@ public struct TestPictures: Sendable {
         }
     }
 
+    /// The reader has started over, so the photos that it had added may show another picture.
+    mutating func forgetAdded() {
+        added = []
+    }
+
     /// Up to four photos, the added ones first, in the order they were taken: the newest that fit, and at least one.
     private var chosen: [Shot] {
         let rest = max(0, TestPictures.mostAdded - added.count)
@@ -208,7 +213,7 @@ struct ZipArchive {
         append(UInt16(0))
         append(UInt16(0)) // not compressed
         append(UInt16(0))
-        append(UInt16(0x5C21)) // 1 January 2026, midnight: when the photos were taken is in report.json
+        append(UInt16(0x5C21)) // always 1 January 2026, midnight: the file does not say when the photos were taken
         append(entry.checksum)
         append(entry.size)
         append(entry.size)

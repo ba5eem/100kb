@@ -114,6 +114,7 @@ public final class PictureScan: @unchecked Sendable {
         pictures = TestPictures()
         report.isRepeat = false
         report.signal = 0
+        report.isStuck = false
         report.info.count = 0
         report.hasTestPictures = false
     }
@@ -128,7 +129,7 @@ public final class PictureScan: @unchecked Sendable {
     public func add(_ planes: FramePlanes, enlargement: Double = 1, settings: TestPictures.Settings = [:], at now: Double) -> ScanReport {
         let area = tracker.area(width: planes.width, height: planes.height)
         let outcome = timed(\.adding) { reader.add(planes, area: area) }
-        let info = reader.info
+        var info = reader.info
         let look = PictureLook(planes, corners: info.corners)
         tracker.note(corners: info.corners, width: planes.width, height: planes.height)
         if outcome == .added, info.count == 1 { pictures = TestPictures() } // those before may show another picture
@@ -141,6 +142,7 @@ public final class PictureScan: @unchecked Sendable {
         if outcome == .nothing, now - lastSeen >= PictureScan.forgetting {
             arrived = nil
             leaveRepeat()
+            info = reader.info
         }
         report.look = look
         note(info, .init(
@@ -152,7 +154,10 @@ public final class PictureScan: @unchecked Sendable {
         let isStrange = outcome == .poor || (outcome == .seen && info.scale >= ScanLimits.wantedDetail)
         strange = isStrange ? strange + 1 : 0
         if strange >= PictureScan.doubts { leaveRepeat() }
-        if strange >= PictureScan.strangers, coach.signal < ScanLimits.halfway { startOver() }
+        if strange >= PictureScan.strangers, coach.signal < ScanLimits.halfway {
+            startOver()
+            pictures.forgetAdded()
+        }
         return report
     }
 
@@ -171,22 +176,23 @@ public final class PictureScan: @unchecked Sendable {
         if isFirst { leaveRepeat() }
         var outcome = PhotoOutcome.nothing
         for area in PhotoArea.searches(width: width, height: height) {
-            func add() -> PhotoOutcome { timed(\.adding) { reader.add(rgba: bytes, width: width, height: height, stride: stride, area: area) } }
-            outcome = add()
-            guard outcome != .nothing else { continue }
-            if isFirst, outcome != .added, reader.info.count > 0 {
-                // It does not fit what the camera has seen before. This one was chosen on purpose, so it counts.
-                startOver()
-                outcome = add()
-            }
-            break
+            outcome = timed(\.adding) { reader.add(rgba: bytes, width: width, height: height, stride: stride, area: area) }
+            if outcome != .nothing { break }
         }
-        if outcome == .added { arrived = nil } // whoever chooses a photo wants what is in it, also when that has arrived before
-        report.look = nil
         let info = reader.info, view = ScanCoach.View(detail: info.scale)
+        if outcome == .added {
+            arrived = nil // whoever chooses a photo wants what is in it, also when that has arrived before
+            if info.count == 1 { pictures.forgetAdded() }
+        }
+        report.look = nil
         note(info, view, at: now)
-        // About this one photo, and not kept calm for the eye like the advice on what the camera sees.
-        report.advice = info.outcome == .nothing ? .showCorners : coach.judge(info, view)
+        // About this one photo, and not kept calm for the eye like the advice on what the camera sees. One that was not added is judged by
+        // itself: how far the others have come does not make it any better.
+        switch outcome {
+        case .nothing: report.advice = .showCorners
+        case .added: report.advice = coach.judge(info, view)
+        case .seen, .poor: report.advice = ScanCoach().judge(info, view)
+        }
         return report
     }
 
@@ -213,6 +219,8 @@ public final class PictureScan: @unchecked Sendable {
             report.ending = .file(file)
         } catch {
             report.ending = .refused(error as? TransferError ?? .envelopeMalformed)
+            report.signal = 0
+            report.info.count = 0
         }
         startOver()
         return report

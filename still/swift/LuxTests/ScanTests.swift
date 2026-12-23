@@ -73,7 +73,9 @@ final class ScanTests: XCTestCase {
         reader.queue.sync { scan.begin(after: SHA256.hash(content)) }
         XCTAssertTrue(film(photo, scan, at: 20).isRepeat)
         XCTAssertTrue(film(nothing, scan, at: 21).isRepeat)
-        XCTAssertFalse(film(nothing, scan, at: 23.5).isRepeat)
+        let gone = film(nothing, scan, at: 23.5)
+        XCTAssertFalse(gone.isRepeat)
+        XCTAssertEqual(gone.info.count, 0)
         XCTAssertEqual(file(film(photo, scan, at: 24))?.content, content)
     }
 
@@ -85,7 +87,7 @@ final class ScanTests: XCTestCase {
         let scan = PictureScan()
         func showTheFirstOneAgain(at now: Double) {
             reader.queue.sync { scan.begin(after: SHA256.hash(content)) }
-            for step in 0..<3 {
+            for step in 0..<6 { // so long that the signal seems to have stopped rising
                 XCTAssertTrue(film(photo, scan, at: now + 0.1 * Double(step)).isRepeat)
                 XCTAssertNil(film(photo, scan, at: now + 0.1 * Double(step)).ending)
             }
@@ -105,6 +107,7 @@ final class ScanTests: XCTestCase {
         XCTAssertNotEqual(reports[3].advice, .holdStill)
         // Nothing of the first one is shown from then on.
         XCTAssertEqual([reports[3].signal, Double(reports[3].info.count)], [0, 0])
+        XCTAssertFalse(reports[3].isStuck)
         for step in 4..<14 { XCTAssertEqual(look(covered, scan, at: 11 + 0.1 * Double(step)).info.count, 0) }
         // It comes back, and is known again.
         XCTAssertTrue(film(photo, scan, at: 12.5).isRepeat)
@@ -140,6 +143,21 @@ final class ScanTests: XCTestCase {
         XCTAssertEqual(look(partly, scan, at: 1.6).info.count, 2)
     }
 
+    /// Nor is it lost when somebody chooses a photo of it that is of no use.
+    func testAChosenPhotoThatIsOfNoUseLeavesAGoodSum() {
+        var partly = TestPhoto(5, payload: picture(of: content)), covered = partly
+        partly.cover(0.75)
+        covered.cover(0.85)
+        let scan = PictureScan()
+        let signal = film(partly, scan, at: 0).signal
+        XCTAssertGreaterThan(signal, ScanLimits.halfway)
+        let chosen = choose(covered, scan)
+        XCTAssertEqual(chosen.info.outcome, .poor)
+        XCTAssertEqual(chosen.advice, .goCloser, "what this photo lacks, however far the others have come")
+        XCTAssertEqual([chosen.signal, Double(chosen.info.count)], [signal, 1])
+        XCTAssertEqual(look(partly, scan, at: 1).info.count, 2)
+    }
+
     func testPhotosThatDoNotFitEndASumOfLittleUse() {
         let photo = TestPhoto(5, payload: picture(of: content))
         var covered = TestPhoto(5, payload: picture(of: testBytes(3000, seed: 8)))
@@ -154,8 +172,9 @@ final class ScanTests: XCTestCase {
     func testContentThatIsNotRightIsRefusedAndTheScanGoesOn() {
         let scan = PictureScan()
         func refusal(_ report: ScanReport) -> TransferError? {
-            if case .refused(let error)? = report.ending { return error }
-            return nil
+            guard case .refused(let error)? = report.ending else { return nil }
+            XCTAssertEqual([report.signal, Double(report.info.count)], [0, 0], "nothing of it is kept")
+            return error
         }
         let damaged = picture(of: content) { $0[500] ^= 1 }
         XCTAssertEqual(refusal(film(TestPhoto(5, payload: damaged), scan, at: 0)), .contentChecksumMismatch)

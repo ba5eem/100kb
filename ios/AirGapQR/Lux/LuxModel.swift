@@ -252,7 +252,7 @@ final class LuxModel: ObservableObject {
         case .scanning: stage = .preparing
         default: stage = before
         }
-        status = stage == .stopped ? status.stopped : status.starting
+        status = stage == .stopped ? waitingStatus.stopped : status.starting
         reconcile()
     }
 
@@ -427,8 +427,10 @@ final class LuxModel: ObservableObject {
     /// The camera runs, and nothing has been read since.
     private var waitingStatus: LuxStatus {
         var report = ScanReport()
-        report.info.count = self.report.info.count
-        report.signal = self.report.signal
+        if !self.report.isRepeat { // what has arrived does not count for the next picture
+            report.info.count = self.report.info.count
+            report.signal = self.report.signal
+        }
         return LuxStatus(report, nearestFocusMM: captureInfo.minimumFocusDistanceMM)
     }
 
