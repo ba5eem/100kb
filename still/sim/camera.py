@@ -122,8 +122,9 @@ def flicker_bands(rows, phase, depth, share, period, shutter):
     return (light / (1 - depth * share)).astype(np.float32)
 
 
-def expose(planes, gx, gy, full_well=6000, exposure=0.5, read_noise=3, quad=False, around=0.46, flicker=None, seed=1):
-    """The mosaic of raw colours, 0..1. exposure: the share of the full well (in electrons) that white fills; flicker: see flicker_bands."""
+def expose(planes, gx, gy, full_well=6000, exposure=0.5, read_noise=3, quad=False, around=1, flicker=None, seed=1):
+    """The mosaic of raw colours, 0..1. exposure: the share of the full well (in electrons) that white fills; around: the light of the page around
+    the picture, where 1 is white like the sender's; flicker: see flicker_bands."""
     rng = np.random.default_rng(seed)
     at = (gx * SAMPLES - 0.5, gy * SAMPLES - 0.5)
     light = np.stack([cv2.remap(p, *at, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=around) for p in planes], -1)

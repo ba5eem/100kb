@@ -28,9 +28,10 @@ format is called Lux. It treats the screen and the camera the way a modem treats
 
 ## Try it with only an iPhone
 
-1. Open the sender page. The picture that appears holds a test file of 100 KiB.
-2. Take a screenshot of it.
-3. Open the scanner page, tap *Choose a photo*, and pick the screenshot.
+1. Switch the pages on once, as described [below](#use-the-scanner-page). Then open <https://ba5eem.github.io/100kb/> in Safari and tap
+   **Send**. The picture that appears holds a test file of 100 KiB.
+2. Take a screenshot of it. If the screenshot then fills the screen, tap the tick at the top and choose *Save to Photos*.
+3. Go back, tap **Scan**, then *Choose a photo*, and pick the screenshot.
 
 The picture above works too.
 
@@ -67,9 +68,10 @@ picture is to read, because the sender fills the rest with bits that repair the 
 What counts is how many camera pixels fall on each pixel of the picture. For a full picture it should be five or more; the scanner says when
 to come closer. The figures below come from the data of the lenses and screens, not from trials:
 
-- An iPhone 15, 16, 17 or Air can come close enough even when a phone shows the picture. Their Pro models have to stay a little farther
-  away, and do better with a tablet or a computer screen.
-- An iPhone 11 to 14 has fewer camera pixels. It needs larger pixels on the screen, like those of an ordinary 24-inch monitor, or less data.
+- An iPhone 15, 16, 17 or Air can come close enough even when a phone shows the picture. The Pro models, from the 14 Pro on, have to stay a
+  little farther away, about 20 cm (8 inches), and do better with a tablet or a computer screen.
+- Any other iPhone 11 to 14 has fewer camera pixels. It needs larger pixels on the screen, like those of an ordinary 24-inch monitor, or less
+  data.
 
 ### What "380 px" means here
 
@@ -79,7 +81,8 @@ each of these pixels with four or nine physical ones; the picture does not carry
 ## Use the scanner page
 
 The iPhone needs iOS 16.4 or later. For the camera, the page has to come from an `https://` address, because Safari gives the camera to no
-other. GitHub Pages does this free of charge for a public repository, and it can be switched on from the iPhone:
+other. GitHub Pages does this free of charge for a public repository, and it can be switched on from the iPhone. It shows what is in the branch
+`main`, so a pull request with the pages has to be merged first.
 
 1. In Safari, sign in to GitHub and open <https://github.com/ba5eem/100kb/settings/pages>. Signed out, it is a 404.
 2. Under *Build and deployment*, choose *Deploy from a branch*, then `main` and `/ (root)`, and save.
@@ -91,13 +94,16 @@ camera for them; photos and screenshots work there too. Once it is open, the pag
 
 ## Install the app
 
+The app needs iOS 17 or later.
+
 **With a Mac.** Open `ios/AirGapQR.xcodeproj` in Xcode 15 or later. In the target's *Signing & Capabilities*, choose your team and
 change the bundle identifier (`com.example.AirGapQR`) to one of your own. Connect the iPhone, select it, and run. A free Apple
 ID is enough; the app then has to be installed again every 7 days.
 
-**Without a Mac.** Every run of the *iOS app* workflow on GitHub builds the app and attaches it as `AirGapQR-unsigned-ipa`. iPhones only
-run signed apps, so sign it with your own Apple ID using a sideloading tool such as Sideloadly or AltStore. The same 7 days
-apply with a free Apple ID.
+**Without a Mac, but with a computer.** Every run of the *iOS app* workflow on GitHub builds the app and attaches it as
+`AirGapQR-unsigned-ipa`, for those who are signed in, and for 30 days. After that, start a new run: *Actions*, *iOS app*, *Run workflow*.
+iPhones only run signed apps, so sign it with your own Apple ID using a sideloading tool such as Sideloadly or AltStore. The same 7 days apply
+with a free Apple ID.
 
 **Without any computer.** Apple has no free way to do this. Use the scanner page.
 
@@ -113,11 +119,13 @@ The app asks for the camera and for nothing else. It contains no networking code
 
   | what the simulated camera does | camera pixels per pixel of the picture | photos needed |
   | --- | --- | --- |
-  | an iPhone 15 or later at 2x, in front of a computer or a tablet | 4.6 to 6.5 | 1 |
+  | an iPhone 15 or later at 2x, in front of a computer or a tablet | 4.6 to 6.5 | 1, at 4.6 sometimes 2 |
   | an older iPhone, in front of a 24-inch monitor | 5.5 | 1 |
   | in front of the screen of another phone | 5 | 1 |
   | it loses as much colour as iPhones did in videos of other colourful codes | 5.2 | 3 |
-  | it loses as much colour as iPhones did in photos of such codes | 6.6 | 5 |
+  | it loses as much colour as iPhones did in photos of such codes | 6.6 | 4 to 6 |
+
+  These are frames of the live camera. Photos from the library have lost a little to JPEG: at 4.6 pixels it took two.
 
 - **A real camera can still be worse** than all of these. Then less data helps most, see above. And a scan that does not get there can
   teach the reader: *Save test pictures* in the scanner saves what the camera has seen, and

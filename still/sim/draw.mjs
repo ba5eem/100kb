@@ -3,7 +3,7 @@
 //   node still/sim/draw.mjs file out            writes out.png, and out.bin with the payload that a reader must find in it
 //   node still/sim/draw.mjs --test-file out     the same for the file that the sender page shows when it opens
 //
-// still/example.png is the picture of that test file.
+// The second one draws the very picture that the page shows. It is also still/example.png.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -19,7 +19,8 @@ if (!out) {
   process.exit(2);
 }
 const [content, name] = file === '--test-file' ? [testBytes(), TEST_FILE_NAME] : [new Uint8Array(readFileSync(file)), basename(file)];
-const { fits, needed, classIndex, payload } = packPayload({ content, name, deflated: new Uint8Array(deflateRawSync(content, { level: 9 })) });
+// The page has no better type for the test file, and a file from a disk has one only in a browser.
+const { fits, needed, classIndex, payload } = packPayload({ content, name, mime: 'application/octet-stream', deflated: new Uint8Array(deflateRawSync(content, { level: 9 })) });
 if (!fits) {
   console.error(`${file} needs ${needed} bytes, and the largest picture holds ${MAX_PAYLOAD}`);
   process.exit(1);

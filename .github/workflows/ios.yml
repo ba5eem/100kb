@@ -3,7 +3,7 @@
 # behind it is the real app. This needs a Mac, so it runs on a macOS runner.
 #
 # macOS runners are free on a public repository and dear on a private one, where this workflow does nothing. It only
-# runs when the app, its packages, its project or the Lux film change, and a newer push cancels an older run.
+# runs when the app, its packages, its project or the films change, and a newer push cancels an older run.
 # It reacts to `push`, not `pull_request`: a pull request's path filter looks at everything the pull request
 # has changed so far, so every later push would run it again.
 
@@ -17,13 +17,27 @@ on:
       - "ios/**"
       - "still/Package.swift"
       - "still/core/**"
-      - "still/js/**"
-      - "still/sim/*.py"
-      - "still/sim/draw.mjs"
       - "still/swift/**"
       - "tools/gen_xcodeproj.rb"
       - "tools/sim/simulator-check.sh"
       - ".github/workflows/ios.yml"
+      # What draws and films the picture and the moving code:
+      - "still/js/**"
+      - "still/sender/src/png.js"
+      - "still/sender/src/test-file.js"
+      - "still/sim/camera.py"
+      - "still/sim/draw.mjs"
+      - "still/sim/requirements.txt"
+      - "still/sim/shoot.py"
+      - "sender/src/core/**"
+      - "sender/src/qr.js"
+      - "tools/sim/camera.py"
+      - "tools/sim/render-frames.mjs"
+      # Not part of the app, and checked on Linux:
+      - "!still/core/build-wasm.sh"
+      - "!still/core/lux.wasm"
+      - "!still/swift/LuxTests/**"
+      - "!ios/AGQRKit/Tests/**"
 
 permissions:
   contents: read

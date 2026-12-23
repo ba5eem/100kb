@@ -90,6 +90,16 @@ jobs:
             node "still/scanner/test/check-$check.mjs"
           done
 
+      - name: Photos with as little colour as real iPhones left in those of other codes
+        run: |
+          python="$RUNNER_TEMP/venv/bin/python"
+          node still/sim/draw.mjs --test-file "$RUNNER_TEMP/picture"
+          for film in "film 4" "album 7"; do # a preset, and one photo more than the README says it takes
+            read -r preset shots <<< "$film"
+            "$python" still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/$preset" --preset "$preset" --shots "$shots"
+            node still/sim/read-shots.mjs "$RUNNER_TEMP/$preset" "$RUNNER_TEMP/picture.bin"
+          done
+
   end-to-end:
     name: Animated code, from page to scanner
     if: ${{ !github.event.repository.private }}

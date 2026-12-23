@@ -20,7 +20,7 @@ cv2.setNumThreads(1)
 
 
 def in_frame(brightness, colour, width, height, rng):
-    """Puts the frame around the picture into a whole camera frame: the grey page, the edge of the screen, a dark room."""
+    """Puts the frame around the picture into a whole camera frame: the white page, the edge of the screen, a dark room."""
     y = np.full((height, width), 34, np.float32)
     n = brightness.shape[0]
     page = np.median(brightness[:4])
