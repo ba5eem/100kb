@@ -5,7 +5,8 @@
 //     exactly the QR code of the frame it claims to be (read back from a screenshot, not from the canvas);
 //   - while playing, every code stays up for the same whole number of display refreshes, the right one;
 //   - the keyboard focus ring is drawn on the control that has the focus;
-//   - what is sent is what was chosen last, and messages go away when they no longer apply.
+//   - what is sent is what was chosen last, and messages go away when they no longer apply;
+//   - on a phone, the controls are large enough for a thumb, and the code is in view again after a choice.
 //
 //   node tools/sim/check-sender.mjs [--page sender/dist/agqr-sender.html] [--shot DIR] [--lenient-timing]
 //
@@ -269,6 +270,37 @@ console.log('Choices and messages');
 
   const spoken = await page.evaluate(() => !!document.getElementById('seq').closest('output, [aria-live], [role=status]'));
   check(!spoken, 'screen readers are told to read out the counter at every code');
+  await context.close();
+}
+
+console.log('On a phone');
+{
+  const context = await browser.newContext({ viewport: { width: 390, height: 664 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(pageUrl);
+  await page.evaluate(() => window.agqrSender.ready);
+  const status = await page.textContent('#status');
+  check(/press Play/.test(status), `where less motion is wanted the code stands still, but the page only says "${status.trim()}"`);
+  await page.tap('#text-toggle');
+  const size = await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('text')).fontSize));
+  check(size >= 16, `the text box has ${size} px type: below 16 px an iPhone zooms in, and the code is cut off`);
+  const low = await page.evaluate(() => [...document.querySelectorAll('.button')].filter((e) => e.offsetHeight > 0 && e.offsetHeight < 44).map((e) => `${e.textContent} (${e.offsetHeight} px)`));
+  check(low.length === 0, `too low for a thumb: ${low.join(', ')}`);
+  for (const [what, choose] of [
+    ['a text', async () => { await page.fill('#text', 'from a phone'); await page.tap('#text-send'); }],
+    ['the sample', () => page.tap('#sample')],
+    ['a file', () => page.setInputFiles('#file', { name: 'chosen.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(500, 1) })],
+  ]) {
+    await page.evaluate(() => document.getElementById('sample').scrollIntoView({ block: 'center' }));
+    await choose();
+    await page.waitForTimeout(300);
+    const { top, bottom, height } = await page.evaluate(() => {
+      const box = document.getElementById('code').getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, height: innerHeight };
+    });
+    check(top >= 0 && bottom <= height, `after choosing ${what}, the code is out of view: ${Math.round(top)} to ${Math.round(bottom)} of ${height} px`);
+  }
+  if (shotDir) await page.screenshot({ path: join(shotDir, 'sender-phone.png'), fullPage: true });
   await context.close();
 }
 

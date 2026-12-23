@@ -24,7 +24,7 @@ const PRESETS = [
   { key: 'steady', label: 'Steady', version: 17, rate: 10, note: 'Larger modules at a slower pace. Use it on a small or dim screen, or when progress stalls.' },
   { key: 'balanced', label: 'Balanced', version: 25, rate: 12, note: 'The default: a 117-module code, 12 times a second.' },
   { key: 'fast', label: 'Fast', version: 25, rate: 20, note: 'The same code as Balanced, shown faster. Wants a steady hand and a recent iPhone.' },
-  { key: 'dense', label: 'Dense', version: 40, rate: 12, note: 'The largest QR code there is. Fastest and hardest to read: hold the phone close and still.' },
+  { key: 'dense', label: 'Dense', version: 40, rate: 12, note: 'The largest QR code there is. Fastest and hardest to read: it wants a sharp screen and a very steady hand.' },
 ];
 
 const SAMPLE_NAME = 'sample-100KiB.bin';
@@ -355,7 +355,7 @@ function renderReadout() {
 function setStatus() {
   const live = state.playing && !!state.tx;
   els.status.classList.toggle('live', live);
-  els.statusText.textContent = !state.source ? 'Preparing' : !state.tx ? 'Nothing to send' : live ? 'Transmitting' : 'Paused';
+  els.statusText.textContent = !state.source ? 'Preparing' : !state.tx ? 'Nothing to send' : live ? 'Transmitting' : 'Paused, press Play';
   els.toggle.textContent = state.playing ? 'Pause' : 'Play';
 }
 
@@ -403,6 +403,14 @@ function readFile(file) {
   });
 }
 
+/** On a phone the controls are below the code. This brings it back into view, without the keyboard over it. */
+function showWhatIsSent() {
+  if (!state.tx) return; // the reason why nothing is sent stands beside the controls
+  els.text.blur();
+  const { top, bottom } = els.canvas.getBoundingClientRect();
+  if (top < 0 || bottom > window.innerHeight) els.canvas.scrollIntoView({ block: 'center' });
+}
+
 async function takeFile(file) {
   if (!file) return;
   const token = ++state.loadToken; // from here on an older file that is still being read is out of the race
@@ -414,6 +422,7 @@ async function takeFile(file) {
     const bytes = new Uint8Array(await readFile(file));
     if (token !== state.loadToken) return;
     await setSource({ name: file.name, mime: file.type || 'application/octet-stream', bytes }, token);
+    if (token === state.loadToken) showWhatIsSent();
   } catch (error) {
     if (token === state.loadToken) showError('That file could not be read. Choose it again.');
   }
@@ -501,18 +510,22 @@ function start(saved) {
     takeFile(els.file.files[0]);
     els.file.value = '';
   });
-  els.sample.addEventListener('click', () => setSource({ name: SAMPLE_NAME, mime: 'application/octet-stream', bytes: sampleBytes() }));
+  els.sample.addEventListener('click', async () => {
+    await setSource({ name: SAMPLE_NAME, mime: 'application/octet-stream', bytes: sampleBytes() });
+    showWhatIsSent();
+  });
   els.textToggle.addEventListener('click', () => {
     els.textBox.hidden = !els.textBox.hidden;
     els.textToggle.setAttribute('aria-expanded', String(!els.textBox.hidden));
     if (!els.textBox.hidden) els.text.focus();
   });
-  els.textSend.addEventListener('click', () => {
+  els.textSend.addEventListener('click', async () => {
     if (!els.text.value) {
       showError('Type or paste some text first.');
       return;
     }
-    setSource({ name: 'message.txt', mime: 'text/plain;charset=utf-8', bytes: utf8(els.text.value) });
+    await setSource({ name: 'message.txt', mime: 'text/plain;charset=utf-8', bytes: utf8(els.text.value) });
+    showWhatIsSent();
   });
   els.version.addEventListener('input', () => tune(Number(els.version.value), state.rate));
   els.rate.addEventListener('input', () => tune(state.version, Number(els.rate.value)));

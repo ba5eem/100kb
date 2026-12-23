@@ -8,7 +8,7 @@
   --ink: #12161a;
   --ink-soft: #4f5a65;
   --rule: #c3c9d0;
-  --signal: #d42a16; /* transmitting, and errors */
+  --signal: #c82715; /* transmitting, and errors */
   --font-display: "B612", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --font-data: "B612 Mono", ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   color-scheme: light;
@@ -21,6 +21,12 @@
 html,
 body {
   margin: 0;
+}
+
+html {
+  /* Safari reloads a page that is pulled down, and the chosen file would be gone */
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -68,18 +74,19 @@ body {
 }
 
 .button {
-  display: inline-block;
+  display: inline-grid;
+  place-items: center;
   padding: 8px 14px;
   border: 1px solid var(--ink);
   border-radius: 2px;
   background: transparent;
   color: var(--ink);
   font: 400 14px/1.3 var(--font-display);
+  text-align: center;
   cursor: pointer;
-}
-
-.button:hover {
-  background: rgba(18, 22, 26, 0.07);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .button.primary {
@@ -87,8 +94,19 @@ body {
   color: var(--surface);
 }
 
-.button.primary:hover {
-  background: #2a3138;
+.button:active {
+  opacity: 0.7;
+}
+
+/* A finger leaves a hover behind, so only for a mouse. */
+@media (hover: hover) and (pointer: fine) {
+  .button:hover {
+    background: rgba(18, 22, 26, 0.07);
+  }
+
+  .button.primary:hover {
+    background: #2a3138;
+  }
 }
 
 .button:focus-visible,
@@ -268,7 +286,7 @@ summary:focus-visible,
   border-radius: 2px;
   background: var(--surface);
   color: var(--ink);
-  font: 400 14px/1.45 var(--font-data);
+  font: 400 16px/1.45 var(--font-data); /* below 16px, an iPhone zooms in and cuts the code off */
   resize: vertical;
 }
 
@@ -436,6 +454,18 @@ body.dragging .panel {
 
   .masthead h1 {
     font-size: 32px;
+  }
+}
+
+@media (pointer: coarse) {
+  /* large enough for a thumb */
+  .button {
+    min-height: 44px;
+  }
+
+  .tune summary,
+  .check {
+    padding: 12px 0;
   }
 }
 
