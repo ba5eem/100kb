@@ -23,6 +23,8 @@
 
 html {
   background: var(--ground);
+  /* Safari reloads a page that is pulled down, and everything received so far would be gone */
+  overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -85,9 +87,9 @@ pre {
 .finder {
   position: relative;
   aspect-ratio: 1;
-  /* leaves room below for the status on a phone held upright, and fits a screen that is wider than high */
-  width: min(100%, 62vh);
-  width: min(100%, 62svh);
+  /* leaves room below for the longest status and Stop, so that nobody has to scroll while aiming */
+  width: min(100%, max(180px, 100vh - 300px));
+  width: min(100%, max(180px, 100svh - 300px));
   margin: 0 auto;
   overflow: hidden;
   background: var(--raised);
@@ -144,10 +146,9 @@ pre {
   position: absolute;
   inset: 0;
   display: grid;
-  align-content: center;
-  justify-items: stretch;
+  grid-template-columns: min(100% - 32px, 280px);
+  place-content: center;
   gap: 12px;
-  padding: 14%;
 }
 
 /* ---------- controls ---------- */
@@ -295,6 +296,7 @@ pre:focus-visible {
   margin-top: -10px;
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .slip img {
@@ -400,6 +402,27 @@ details .hint {
 noscript {
   display: block;
   padding: 16px;
+}
+
+/* a phone held sideways: the status goes beside the finder */
+@media (orientation: landscape) and (max-height: 480px) {
+  main {
+    max-width: none;
+  }
+
+  #scan {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+
+  #scan details {
+    grid-column: 1 / -1;
+  }
+
+  .finder {
+    width: calc(100svh - 72px);
+    margin: 0 0 0 16px;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {

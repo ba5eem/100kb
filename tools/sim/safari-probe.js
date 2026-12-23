@@ -96,10 +96,10 @@ let pauses = 0;
 
 function note(what) {
   const video = $('video');
-  const { frames, polling, pictures } = report();
+  const { frames, skipped, polling, pictures } = report();
   const read = Object.entries(pictures).filter(([, count]) => count).map(([sight, count]) => `${count} ${sight}`);
   const is = [video.paused && 'paused', video.seeking && 'seeking', video.ended && 'ended', polling && 'polling'].filter(Boolean);
-  diary.push(`${(performance.now() / 1000).toFixed(2)} ${what}: at ${video.currentTime.toFixed(2)}, ready ${video.readyState}, ${is.join(' ') || 'playing'}, ${pauses} pauses, ${frames} looks: ${read.join(', ')}`);
+  diary.push(`${(performance.now() / 1000).toFixed(2)} ${what}: at ${video.currentTime.toFixed(2)}, ready ${video.readyState}, ${is.join(' ') || 'playing'}, ${video.playbackRate}x, ${pauses} pauses, ${frames} looks, ${skipped} skipped: ${read.join(', ')}`);
 }
 
 function keepDiary() {
@@ -131,17 +131,41 @@ async function choose(clip) {
 }
 
 /**
- * Stops the recording and starts it again, over and over, as a phone does when something else comes up. After that,
- * Safari may say that it plays, while it stands still.
+ * Stops the recording as it shows a picture and starts it again at once, over and over, until it stands still
+ * although Safari says that it plays. That is a fault of Safari, and the page has to get it going again. It does not
+ * happen every time.
  */
 async function disturb() {
-  await until(() => $('video').currentTime > 0.5, 20);
-  for (let i = 0; i < 12 && report().phase === 'scanning'; i++) {
-    $('video').pause();
-    await pause(20);
-    $('video').play().catch(() => {});
-    await pause(120);
+  const video = $('video');
+  await until(() => video.currentTime > 0.3, 20);
+  for (let i = 0; i < 40 && report().phase === 'scanning'; i++) {
+    const moves = await Promise.race([new Promise((done) => video.requestVideoFrameCallback(() => done(true))), pause(500)]);
+    if (!moves) {
+      note('it stands still');
+      return true;
+    }
+    video.pause();
+    await pause(i % 3 ? 8 : 0);
+    video.play().catch(() => {});
   }
+  return false;
+}
+
+/** On to the next transfer. Nothing has been saved, so the page wants a second tap, and not that of a double tap. */
+async function another() {
+  $('again').click();
+  await until(() => !$('again').disabled, 5);
+  $('again').click();
+}
+
+/** From now on the page's reader takes a tenth of a second for each picture, as on a slow phone. */
+function slowDown() {
+  const { postMessage } = Worker.prototype;
+  let turn = Promise.resolve();
+  Worker.prototype.postMessage = function (message, ...rest) {
+    if (message.type !== 'picture') return postMessage.call(this, message, ...rest);
+    turn = turn.then(() => pause(100)).then(() => postMessage.call(this, message, ...rest));
+  };
 }
 
 /** Waits for a file and compares it with the one that was sent. */
@@ -150,8 +174,8 @@ async function receives(label, expected, seconds) {
   const file = await until(() => report().phase !== 'scanning' && report().phase !== 'opening' && (window.agqrScanner.file() || { missing: true }), seconds);
   const took = `${((performance.now() - started) / 1000).toFixed(1)} s`;
   const intact = file && !file.missing && file.sha256 === expected && toHex(sha256(new Uint8Array(file.bytes))) === expected;
-  const { error, pictures, readMs, pixelsPerModule, video, camera, recording } = report();
-  await check(label, intact, { took, page: intact ? '' : says(), error, pictures, readMs, pixelsPerModule, video, camera, recording });
+  const { error, pictures, passes, readMs, pixelsPerModule, recording } = report();
+  await check(label, intact, { took, page: intact ? '' : says(), error, pictures, passes, readMs, pixelsPerModule, recording });
   await tellDiary();
   await tell('shot', { name: label.replace(/\W+/g, '-') });
   return intact;
@@ -182,16 +206,34 @@ async function main() {
   await check('without a camera, the page offers the recording', report().phase === 'idle' && /recording/.test(says()), { page: says(), error: report().error });
   await tell('shot', { name: 'no-camera' });
 
+  // A camera that is allowed and never shows anything, as on some iPhones. Safari's play() has no end then.
+  // On the prototype: Safari may make navigator.mediaDevices anew, without what was changed in it.
+  let track = null;
+  MediaDevices.prototype.getUserMedia = async () => {
+    const canvas = document.createElement('canvas');
+    canvas.getContext('2d');
+    const stream = canvas.captureStream(0); // has a picture when it is told to, and nobody tells it
+    [track] = stream.getVideoTracks();
+    return stream;
+  };
+  $('camera').click();
+  await pause(3000);
+  const meanwhile = says();
+  $('stop').click();
+  await check('Stop turns off a camera without a picture', /^Starting the camera/.test(meanwhile) && track.readyState === 'ended', { page: meanwhile, track: track.readyState });
+  $('camera').click();
+  await until(() => report().phase === 'idle', 20);
+  await check('a camera without a picture is given up', /shows no picture/.test(says()) && track.readyState === 'ended', { page: says(), track: track.readyState });
+
   // A camera that sees the 100 KiB sample.
   let scene = new Scene('sample-100KiB.bin', randomBytes(2026, 102400));
-  // On the prototype: Safari may make navigator.mediaDevices anew, without what was changed in it.
   MediaDevices.prototype.getUserMedia = () => scene.film();
   $('camera').click();
   await until(() => report().progress && report().progress.rank > 15, 30);
   await tell('shot', { name: 'receiving' });
   if (await receives('100 KiB from the camera', scene.sha256, 90)) {
     // The sender goes on showing it.
-    $('again').click();
+    await another();
     const noticed = await until(() => /already arrived/.test(says()), 15);
     await check('the same file is not taken twice', noticed, { page: says() });
   }
@@ -211,21 +253,35 @@ async function main() {
   const sample = toHex(sha256(randomBytes(2026, 102400)));
   const clips = await (await fetch('/clips')).json();
   for (const clip of clips) {
-    $('again').click();
+    await another();
     $('stop').click();
     await choose(clip);
     await until(() => report().progress && report().progress.rank > 15, 30);
     await tell('shot', { name: `reading-${clip.slice(1).replace(/\W+/g, '-')}` });
     await receives(`100 KiB from ${clip.slice(1)}`, sample, 120);
   }
-  $('again').click();
+  const [clip] = clips;
+  await another();
   $('stop').click();
-  await choose(clips[0]);
-  await disturb();
-  await receives(`100 KiB from ${clips[0].slice(1)}, stopped and started over and over`, sample, 120);
+  await choose(clip);
+  const stoodStill = await disturb();
+  await receives(`100 KiB from ${clip.slice(1)}, stopped and started ${stoodStill ? 'until it stood still' : 'over and over'}`, sample, 120);
+
+  slowDown();
+  await another();
+  $('stop').click();
+  await choose(clip);
+  await until(() => report().phase === 'scanning', 20);
+  await receives(`100 KiB from ${clip.slice(1)} on a slow phone`, sample, 120);
   await tell('end', { failures });
 }
 
-window.addEventListener('error', (event) => tell('error', { message: String(event.message), at: `${event.filename}:${event.lineno}` }));
-window.addEventListener('unhandledrejection', (event) => tell('error', { message: `unhandled: ${event.reason}` }));
+window.addEventListener('error', (event) => {
+  failures++;
+  tell('error', { message: String(event.message), at: `${event.filename}:${event.lineno}` });
+});
+window.addEventListener('unhandledrejection', (event) => {
+  failures++;
+  tell('error', { message: `unhandled: ${event.reason}` });
+});
 document.addEventListener('DOMContentLoaded', () => main().catch((error) => tell('end', { failures: failures + 1, error: `${error}\n${error.stack}` })));

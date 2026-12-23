@@ -77,6 +77,7 @@ test('a recording gets a longer queue, and is never paused: Safari may not go on
   pump.start();
   for (let i = 0; i < 8; i++) video.showFrame();
   assert.equal(sent.length, 5);
+  assert.equal(pump.skipped, 3);
   assert.equal(video.paused, false);
   pump.answered(sent[0].id, true);
   video.showFrame();

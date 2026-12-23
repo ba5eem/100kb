@@ -10,11 +10,14 @@ export const HOLD_MS = 2000;
 export const FIRST_SIGHT_MS = 5000;
 
 export class FinishedTransfer {
-  /** @param {{sessionId: number, blobLength: number}} transfer */
-  constructor({ sessionId, blobLength }) {
+  /**
+   * @param {{sessionId: number, blobLength: number}} transfer
+   * @param {number} now  when the wait for the next one begins, in milliseconds
+   */
+  constructor({ sessionId, blobLength }, now) {
     this.sessionId = sessionId;
     this.blobLength = blobLength;
-    this.heldUntil = null; // set by the first code of any kind that is read
+    this.heldUntil = now + FIRST_SIGHT_MS;
     this.isOver = false; // true once another transfer, or this one after a pause, has been seen
   }
 
@@ -22,7 +25,6 @@ export class FinishedTransfer {
   isStillShown(digits, now) {
     const { kind, frame } = inspectFrameDigits(digits);
     if (kind !== 'frame' || this.isOver) return false;
-    if (this.heldUntil === null) this.heldUntil = now + FIRST_SIGHT_MS;
     if (frame.sessionId !== this.sessionId || frame.blobLength !== this.blobLength || now > this.heldUntil) {
       this.isOver = true;
       return false;

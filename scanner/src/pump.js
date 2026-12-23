@@ -88,6 +88,7 @@ export class FramePump {
     this.misses = 0; // pictures in a row that could not be read
     this.waiting = new Map(); // id of a picture -> which area it shows, and when it was sent
     this.frames = 0; // pictures the video has shown
+    this.skipped = 0; // pictures the reader had no time for
     this.grabMs = 0; // recent average time to copy one picture out of the video
     this.lastPrint = null;
     this.lastTime = -1; // of the recording
@@ -178,6 +179,7 @@ export class FramePump {
     this.lastTime = this.video.currentTime;
     this.show(this.areas[0](videoWidth, videoHeight));
     if (this.waiting.size < this.limit) this.grab(this.areas[this.area](videoWidth, videoHeight));
+    else this.skipped++;
   }
 
   show({ x, y, width, height }) {

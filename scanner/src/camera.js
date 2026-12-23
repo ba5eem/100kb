@@ -15,31 +15,32 @@ const ZOOM = 1.9;
 
 export class Camera {
   /**
-   * Opens the back camera and shows it in `video`. Call it directly from a tap: after a "Don't Allow", iOS asks
-   * again only then. Rejects with the browser's own error.
+   * Opens the back camera. Call it directly from a tap: after a "Don't Allow", iOS asks again only then. Rejects
+   * with the browser's own error.
    */
-  static async open(video) {
+  static async open() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('this browser gives pages no camera');
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, ...SIZE } });
-    const camera = new Camera(video, stream);
-    try {
-      video.srcObject = stream;
-      await video.play();
-      await camera.zoomIn();
-    } catch (error) {
-      camera.close();
-      throw error;
-    }
-    return camera;
+    return new Camera(await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, ...SIZE } }));
   }
 
-  constructor(video, stream) {
-    this.video = video;
+  constructor(stream) {
     this.stream = stream;
     this.track = stream.getVideoTracks()[0];
+    this.video = null;
     /** Called when the browser or the system ends the stream, not after close(). */
     this.onEnded = null;
     this.track.addEventListener('ended', () => this.onEnded && this.onEnded());
+  }
+
+  /**
+   * Shows the picture in `video`, zoomed in. There is nothing to wait for: the first picture may be late, and on
+   * some iPhones it never comes, and then play() has no end.
+   */
+  showIn(video) {
+    this.video = video;
+    video.srcObject = null;
+    video.srcObject = this.stream;
+    video.play().then(() => this.zoomIn()).catch(() => {});
   }
 
   /** Not every camera can zoom. Without it the page still works, from closer by. */
@@ -56,12 +57,10 @@ export class Camera {
 
   /** Safari may leave the picture black or frozen after the page was in the background. This gets it going again. */
   revive() {
-    this.video.srcObject = null;
-    this.video.srcObject = this.stream;
-    this.video.play().catch(() => {});
+    this.showIn(this.video);
   }
 
-  /** True while the system lends the camera to something else, a call for example. The stream goes on by itself. */
+  /** True while the system lends the camera to something else, a call for example. Mostly, the stream goes on by itself. */
   get isPaused() {
     return this.track.muted;
   }
@@ -69,7 +68,7 @@ export class Camera {
   close() {
     this.onEnded = null;
     for (const track of this.stream.getTracks()) track.stop();
-    if (this.video.srcObject === this.stream) this.video.srcObject = null;
+    if (this.video && this.video.srcObject === this.stream) this.video.srcObject = null;
   }
 
   /** What the camera is doing, for the details on the page. */

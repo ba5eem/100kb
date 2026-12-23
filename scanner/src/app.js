@@ -3,7 +3,9 @@
 
 import workerSource from 'worker-source';
 import { Camera, listCameras } from './camera.js';
-import { cameraProblem, describe, formatBytes, formatSeconds, grouped, readerProblem } from './describe.js';
+import {
+  STANDS_STILL_AFTER, cameraProblem, describe, formatBytes, formatSeconds, grouped, isTooSmall, readerProblem, recordingProblem,
+} from './describe.js';
 import { FramePump, finderSquare, middleSquare, wholePicture } from './pump.js';
 import { copyText, inClaude, saveFile, waysToSave } from './save.js';
 
@@ -14,8 +16,9 @@ const BUILD = '__BUILD__';
 const RATE_SECONDS = 3;
 /** When the video has stood still for so many seconds, it is started anew: the camera once, a recording several times. */
 const REVIVE_AFTER = 2;
-/** After so many seconds it is given up. A large recording takes a moment to start. */
+/** After so many seconds it is given up. */
 const FROZEN_AFTER = 6;
+/** The same for a recording, and for the first picture of the camera: both may take a moment. */
 const STUCK_AFTER = 12;
 /** The QR reader is there in well under a second, or never. */
 const READER_LATE_MS = 20000;
@@ -23,10 +26,13 @@ const READER_LATE_MS = 20000;
 const READER_GONE_AFTER = 10;
 /** A browser asks before it opens the camera. An answer that comes faster than this is its own. */
 const AT_ONCE_MS = 150;
-/** The browser may skip pictures of a recording, so it is played again while that still brings new pieces. */
+/** Not every picture of a recording gets read the first time, so it is played again while that still helps. */
 const PASSES = 5;
-/** A recording with a shorter side than this, in pixels, was not made by the Camera app. */
-const SMALL_RECORDING = 700;
+/** What was seen less than this ago is still in view. */
+const IN_VIEW_MS = 1500;
+/** When the reader has had no time for this share of the pictures, the next time is at half the speed. */
+const TOO_FAST = 0.2;
+const SLOWEST = 0.25;
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -58,15 +64,21 @@ const state = {
   progress: null, // what the receiver has. It is kept when scanning stops
   firstReadAt: 0,
   lastReadAt: 0,
+  codes: 0, // how many codes have followed one another in this scan
+  codeSince: 0, // when the last of them was read for the first time
+  codeAt: 0, // and when for the last time
   arrivals: [], // when the last new pieces came in
+  found: 0, // how many there have been on this page, of all transfers
   notice: '', // what else is in view: 'newer', 'finished' or 'unreadable'
   noticeAt: 0,
+  isSmall: false, // the code is too small in the picture
   file: null,
+  mayForget: false, // the file has been saved, or the person does not want it
   passes: 0, // how often the recording has been played
-  passStart: 0, // pieces there were when this pass over the recording began
+  passStart: { found: 0, frames: 0, skipped: 0 }, // how things stood when this pass over the recording began
 };
 
-const newCounts = () => ({ nothing: 0, unreadable: 0, other: 0, finished: 0, piece: 0 });
+const newCounts = () => ({ nothing: 0, unreadable: 0, other: 0, newer: 0, finished: 0, foreign: 0, piece: 0 });
 /** What the details at the bottom of the page show. */
 const stats = { counts: newCounts(), readMs: 0, pixelsPerModule: 0, error: '', camera: null, cameras: [], recording: null };
 
@@ -93,17 +105,17 @@ function startReader() {
     worker.postMessage({ type: 'load', wasm: wasm.buffer }, [wasm.buffer]);
     reader.worker = worker;
   });
-  reader.loaded.catch((error) => {
-    reader.isBroken = true;
-    stats.error = `reader: ${error.message}`;
-    stop();
-    sayReaderIsBroken();
-  });
+  reader.loaded.catch((error) => readerIsGone(error.message));
+}
+
+function readerIsGone(reason) {
+  reader.isBroken = true;
+  stats.error = `reader: ${reason}`;
+  sayReaderIsBroken();
 }
 
 function sayReaderIsBroken() {
-  const { title, detail } = readerProblem({ hasWebAssembly: typeof WebAssembly === 'object' });
-  say(title, detail);
+  stopAndSay(readerProblem({ hasWebAssembly: typeof WebAssembly === 'object' }));
 }
 
 /** The receiver starts over. With `holdBack` it ignores the file that has just arrived while its code stays in view. */
@@ -116,34 +128,45 @@ function nextTransfer(holdBack) {
   reader.worker.postMessage({ type: 'next', holdBack });
 }
 
+/** For what the reader says about a picture, see Intake.look(). */
 function onAnswer(answer) {
-  if (state.pump) state.pump.answered(answer.id, answer.sight === 'piece' || answer.sight === 'finished');
+  if (state.pump) state.pump.answered(answer.id, ['newer', 'finished', 'foreign', 'piece'].includes(answer.sight));
   if (answer.transfer !== state.transfer || state.over) return;
   const now = performance.now();
   if (answer.error) stats.error = `reader: ${answer.error}`;
   stats.counts[answer.sight]++;
   stats.readMs = stats.readMs ? stats.readMs * 0.9 + answer.ms * 0.1 : answer.ms;
-  if (answer.modules) stats.pixelsPerModule = answer.side / answer.modules;
-
-  if (answer.sight !== 'piece') {
-    if (answer.sight === 'finished' || answer.sight === 'unreadable') notice(answer.sight, now);
-    return;
+  const isRead = answer.sight !== 'unreadable';
+  if (answer.modules && answer.sight !== 'other') {
+    stats.pixelsPerModule = answer.side / answer.modules;
+    const fill = answer.side / finderSquare(els.video.videoWidth, els.video.videoHeight).width;
+    state.isSmall = isTooSmall({ isRead, pixelsPerModule: stats.pixelsPerModule, fill }, state.isSmall);
+  } else if (!isRead) {
+    state.isSmall = false; // the reader cannot tell how large it is, as a rule because it is cut off
   }
-  if (answer.kind === 'unsupported') return notice('newer', now);
-  if (answer.kind === 'foreign') return; // a few codes of another transfer; the receiver follows if they go on
+
+  // A picture taken between two codes shows both at once and cannot be read. It says nothing against what the last one said.
+  const saysMore = ['newer', 'finished'].includes(state.notice) && now - state.noticeAt < IN_VIEW_MS;
+  if (['newer', 'finished'].includes(answer.sight) || (!isRead && !saysMore)) {
+    state.notice = answer.sight;
+    state.noticeAt = now;
+  }
+  if (!['foreign', 'piece'].includes(answer.sight)) return;
+  if (!answer.isRepeat || !state.codes) {
+    state.codes++;
+    state.codeSince = now;
+  }
+  state.codeAt = now;
+  if (answer.sight === 'foreign') return;
   state.progress = answer.progress;
   state.lastReadAt = now;
-  if (answer.kind === 'accepted' || answer.kind === 'complete') {
+  if (answer.isNew) {
     if (answer.progress.rank === 1) state.firstReadAt = now;
     state.arrivals.push(now);
+    state.found++;
   }
   if (answer.file) finish(answer.file, now);
   else if (answer.failure) fail(answer.failure);
-}
-
-function notice(what, now) {
-  state.notice = what;
-  state.noticeAt = now;
 }
 
 // ---------- scanning ----------
@@ -153,9 +176,12 @@ function beginning(source) {
   stop();
   state.source = source;
   state.phase = 'opening';
+  state.isSmall = false;
   stats.counts = newCounts();
+  stats.pixelsPerModule = 0;
   stats.error = '';
   render();
+  focusTitle();
   return state.attempt;
 }
 
@@ -172,25 +198,23 @@ async function startCamera() {
   const asked = performance.now();
   let camera;
   try {
-    camera = await Camera.open(els.video);
+    camera = await Camera.open();
   } catch (error) {
     if (attempt !== state.attempt) return;
     stats.error = `${error.name}: ${error.message}`;
-    stop();
-    const { title, detail } = cameraProblem(error, { inApp, inFrame: inClaude, atOnce: performance.now() - asked < AT_ONCE_MS });
-    say(title, detail);
+    stopAndSay(cameraProblem(error, { inApp, inFrame: inClaude, atOnce: performance.now() - asked < AT_ONCE_MS }));
     return;
   }
-  if (!(await readerIsReady(attempt))) {
+  if (attempt !== state.attempt) {
     camera.close();
     return;
   }
-  state.camera = camera;
-  stats.camera = camera.describe();
+  state.camera = camera; // from here on, stop() switches it off
   camera.onEnded = () => {
-    stop();
-    say('The camera has stopped', 'Something else may be using it. Start it again; the pieces you have are kept.');
+    stopAndSay({ title: 'The camera has stopped', detail: 'Something else may be using it. Start it again; the pieces you have are kept.' });
   };
+  camera.showIn(els.video);
+  if (!(await readerIsReady(attempt))) return;
   scan([finderSquare, middleSquare]); // the second for a phone that is held too close
   stats.cameras = await listCameras();
 }
@@ -203,9 +227,17 @@ async function startRecording(file) {
   if (self.origin === 'null') els.video.crossOrigin = 'anonymous';
   els.video.src = URL.createObjectURL(file);
   if (!(await readerIsReady(attempt))) return;
-  state.passes = 1;
-  state.passStart = state.progress ? state.progress.rank : 0;
   scan([wholePicture, middleSquare]);
+  state.passes = 0;
+  nextPass();
+}
+
+/** Plays the recording from its beginning. */
+function nextPass() {
+  const { frames, skipped } = state.pump;
+  state.passes++;
+  state.passStart = { found: state.found, frames, skipped };
+  if (els.video.currentTime > 0) els.video.currentTime = 0;
   playRecording();
 }
 
@@ -236,25 +268,27 @@ function nudgeRecording() {
 
 function cannotPlay(reason) {
   stats.error = reason;
-  stop();
-  say('That recording could not be played', 'Choose another one, or record the code again with the Camera app.');
+  stopAndSay({ title: 'That recording could not be played', detail: 'Choose another one, or record the code again with the Camera app.' });
 }
 
 /** Starts to read what the video shows. `areas` are the parts of the picture to look at: see FramePump. */
 function scan(areas) {
-  if (state.over) nextTransfer(state.source === 'camera');
+  const isRecording = state.source === 'recording';
+  if (state.over) nextTransfer(!isRecording);
+  else if (isRecording) reader.worker.postMessage({ type: 'release' }); // it was chosen on purpose
   const { transfer } = state;
   state.pump = new FramePump({
     video: els.video,
     view: els.view,
     areas,
-    isRecording: state.source === 'recording',
+    isRecording,
     send: (picture) => reader.worker.postMessage({ type: 'picture', transfer, ...picture }, [picture.pixels]),
   });
   state.pump.start();
   state.phase = 'scanning';
   state.since = performance.now();
   state.arrivals = [];
+  state.codes = state.codeSince = state.codeAt = 0;
   state.notice = '';
   state.revivals = 0;
   keepAwake();
@@ -262,6 +296,7 @@ function scan(areas) {
 }
 
 function releaseVideo() {
+  cameraFacts();
   if (state.camera) state.camera.close();
   state.camera = null;
   if (els.video.getAttribute('src')) {
@@ -284,27 +319,27 @@ function stop() {
   render();
 }
 
+/** Ends scanning and says why, or what to do next. */
+function stopAndSay({ title, detail }) {
+  stop();
+  say(title, detail);
+  focusTitle();
+}
+
 /** The recording is over, all its pictures are read, and the file is not complete. */
 function recordingEnded() {
-  const rank = state.progress ? state.progress.rank : 0;
-  if (rank > state.passStart && state.passes < PASSES) {
-    state.passes++;
-    state.passStart = rank;
-    els.video.currentTime = 0;
-    playRecording();
+  const { pump, passStart } = state;
+  const hasHelped = state.found > passStart.found;
+  // At the same speed, a slow phone might skip the same pictures again.
+  const slower = els.video.playbackRate / 2;
+  const isTooFast = pump.skipped - passStart.skipped > TOO_FAST * (pump.frames - passStart.frames) && slower >= SLOWEST;
+  if (state.codes > 1 && (isTooFast || hasHelped) && state.passes < PASSES) {
+    if (isTooFast) els.video.playbackRate = slower;
+    nextPass();
     return;
   }
-  const { width, height } = stats.recording;
-  const isSmall = Math.min(width, height) < SMALL_RECORDING;
-  stop();
-  if (isSmall) {
-    say('This recording is too small', `Its picture has only ${width} × ${height} pixels. Record with the Camera app, then choose it from the Photo Library. Take Video makes small ones.`);
-  } else if (!rank) {
-    say('No code was found in the recording', 'Film the moving code so that it fills most of the width, hold still, and record for 20 seconds.');
-  } else {
-    const missing = state.progress.blockCount - rank;
-    say('The recording ended too early', `${grouped(missing)} ${missing === 1 ? 'piece is' : 'pieces are'} missing. Record the code again and choose that recording too: the pieces you have are kept.`);
-  }
+  const standsStill = state.codes === 1 && sameCodeFor() > STANDS_STILL_AFTER;
+  stopAndSay(recordingProblem({ ...stats.recording, counts: stats.counts, standsStill, progress: state.progress }));
 }
 
 function finish(file, now) {
@@ -322,8 +357,7 @@ function fail(reason) {
   state.over = true;
   state.progress = null;
   stats.error = reason;
-  stop();
-  say('The pieces do not fit together', 'Every piece arrived, but the file did not pass its checksum. Start again.');
+  stopAndSay({ title: 'The pieces do not fit together', detail: 'Every piece arrived, but the file did not pass its checksum. Start again.' });
 }
 
 // ---------- what the page says ----------
@@ -336,6 +370,14 @@ function say(title, detail = '', tips = []) {
   els.tips.hidden = !tips.length;
 }
 
+/** So that VoiceOver reads it, and keeps its place when the button that was used last has gone. */
+function focusTitle() {
+  els.title.focus({ preventScroll: true });
+}
+
+/** For how many seconds the last code has been the last one. More than a moment, and the sender is paused. */
+const sameCodeFor = () => (state.codeAt - state.codeSince) / 1000;
+
 function currentStatus() {
   const now = performance.now();
   state.arrivals = state.arrivals.filter((at) => now - at < RATE_SECONDS * 1000);
@@ -344,10 +386,12 @@ function currentStatus() {
     source: state.source,
     paused: !!state.camera && state.camera.isPaused,
     needsTap: state.needsTap,
+    starting: !state.pump || !state.pump.frames,
     searchingFor: (now - state.since) / 1000,
     sinceLastRead: state.progress ? (now - state.lastReadAt) / 1000 : null,
-    notice: now - state.noticeAt < 1500 ? state.notice : '',
-    pixelsPerModule: stats.pixelsPerModule,
+    sameCodeFor: now - state.codeAt < IN_VIEW_MS ? sameCodeFor() : 0,
+    notice: now - state.noticeAt < IN_VIEW_MS ? state.notice : '',
+    isSmall: state.isSmall,
     progress: state.progress,
     rate: state.arrivals.length / span,
   });
@@ -357,16 +401,14 @@ function currentStatus() {
 function tick() {
   if (state.phase !== 'scanning') return;
   const { pump, camera } = state;
+  if (!pump.frames) state.since = performance.now(); // the search begins with the first picture
   if (document.visibilityState !== 'visible' || state.needsTap || (camera && camera.isPaused)) pump.allIsWell();
   const still = pump.watch();
   if (pump.unansweredFor > READER_GONE_AFTER) {
-    reader.isBroken = true;
-    stats.error = 'reader: no answer';
-    stop();
-    sayReaderIsBroken();
+    readerIsGone('no answer');
     return;
   }
-  if (state.source === 'recording' && els.video.ended) {
+  if (state.source === 'recording' && (els.video.ended || (still > REVIVE_AFTER && els.video.duration - els.video.currentTime < 0.5))) {
     if (!pump.waiting.size) recordingEnded();
     return;
   }
@@ -376,11 +418,16 @@ function tick() {
     state.revivals++;
     if (camera) camera.revive();
     else nudgeRecording();
-  } else if (camera ? still > FROZEN_AFTER && !pump.isDark : still > STUCK_AFTER) {
+  } else if (camera && pump.frames ? still > FROZEN_AFTER && !pump.isDark : still > STUCK_AFTER) {
     stats.error = `nothing new for ${Math.round(still)} s`;
-    stop();
-    if (camera) say('The camera shows nothing new', 'Start it again. If that does not help, close this page and open it again in Safari.');
-    else say('The recording does not play', 'Choose it again; the pieces you have are kept. If that does not help, reload this page.');
+    stopAndSay(
+      camera
+        ? {
+            title: pump.frames ? 'The camera shows nothing new' : 'The camera shows no picture',
+            detail: 'Start it again. If that does not help, close this page and open it again in Safari.',
+          }
+        : { title: 'The recording does not play', detail: 'Choose it again; the pieces you have are kept. If that does not help, reload this page.' },
+    );
     return;
   }
   render();
@@ -402,9 +449,7 @@ function render() {
 
   const status = currentStatus();
   let shown = '';
-  if (phase === 'opening') {
-    say(state.source === 'camera' ? 'Starting the camera' : 'Opening the recording');
-  } else if (scanning) {
+  if (phase === 'opening' || scanning) {
     // Written only when it changes: a screen reader announces every change of this text.
     shown = `${status.title} ${status.detail}`;
     if (shown !== shownStatus) say(status.title, status.detail, status.tips);
@@ -447,7 +492,8 @@ function showResult(file) {
   els.save.onclick = () => save(way);
   els.download.hidden = !other;
   els.download.onclick = () => save(other);
-  els.rNote.textContent = way === 'share' ? 'Then choose Save to Files.' : '';
+  els.rNote.textContent = `${way === 'share' ? 'Tap Save file, then choose Save to Files. ' : ''}This page forgets the file when you close it.`;
+  setMayForget(false);
 
   els.rHash.replaceChildren(
     ...file.sha256.match(/.{8}/g).flatMap((group, index) =>
@@ -458,12 +504,26 @@ function showResult(file) {
 
 async function save(way) {
   // The call comes first: the browser only allows it directly after a tap.
-  const said = await saveFile(state.file, way);
-  if (said) els.rNote.textContent = said;
+  const { isSaved, note } = await saveFile(state.file, way);
+  if (isSaved) setMayForget(true);
+  if (note) els.rNote.textContent = note;
+}
+
+function setMayForget(may) {
+  state.mayForget = may;
+  els.again.textContent = 'Scan another file';
 }
 
 function scanAnother() {
+  if (!state.mayForget) {
+    setMayForget(true);
+    els.again.textContent = 'Not saved yet. Tap again to forget it';
+    els.again.disabled = true; // for the second tap of a double tap
+    setTimeout(() => (els.again.disabled = false), 600);
+    return;
+  }
   state.phase = 'idle';
+  state.progress = null;
   render();
   say('Scan the moving code', 'Start the next transfer on the sender page first.');
   els.title.focus({ preventScroll: true });
@@ -473,6 +533,13 @@ function scanAnother() {
 
 // ---------- details ----------
 
+/** What the camera is doing, or did when it was last on. */
+function cameraFacts() {
+  const now = state.camera && state.camera.describe();
+  if (now && now.width) stats.camera = now;
+  return stats.camera;
+}
+
 function report() {
   return {
     page: `agqr-scanner ${BUILD}`,
@@ -481,11 +548,13 @@ function report() {
     inClaude,
     phase: state.phase,
     source: state.source,
-    camera: stats.camera,
+    camera: cameraFacts(),
     cameras: stats.cameras,
     recording: stats.recording,
     video: `${els.video.videoWidth}x${els.video.videoHeight}`,
     frames: state.pump ? state.pump.frames : 0,
+    skipped: state.pump ? state.pump.skipped : 0,
+    passes: state.passes,
     polling: state.pump ? state.pump.polling : false,
     pictures: stats.counts,
     readMs: Math.round(stats.readMs * 10) / 10,
@@ -498,7 +567,8 @@ function report() {
 }
 
 function renderDetails() {
-  const { counts, camera } = stats;
+  const { counts } = stats;
+  const camera = cameraFacts();
   const looked = Object.values(counts).reduce((sum, count) => sum + count, 0);
   const rows = [
     ['Camera', camera ? `${camera.label}, ${camera.width} × ${camera.height}, ${Math.round(camera.frameRate || 0)} a second, zoom ${camera.zoom || 'none'}` : 'Not started'],
@@ -562,14 +632,17 @@ els.video.addEventListener('error', () => {
   cannotPlay(`video: ${els.video.error.message || els.video.error.code}`);
 });
 els.stop.addEventListener('click', () => {
-  stop();
-  if (state.progress) say('Stopped', 'The pieces you have are kept. Go on with the camera or a recording.');
-  else say('Scan the moving code', 'Show it with AirGap QR sender on another screen.');
+  stopAndSay(
+    state.progress
+      ? { title: 'Stopped', detail: 'The pieces you have are kept. Go on with the camera or a recording.' }
+      : { title: 'Scan the moving code', detail: 'Show it with AirGap QR sender on another screen.' },
+  );
 });
 els.copy.addEventListener('click', async () => {
   const copied = await copyText(new TextDecoder().decode(state.file.bytes));
   els.copy.textContent = copied ? 'Copied' : 'Copy text';
-  if (!copied) els.rNote.textContent = 'The text could not be copied. Select it above instead.';
+  if (copied) setMayForget(true);
+  else els.rNote.textContent = 'The text could not be copied. Select it above instead.';
 });
 els.again.addEventListener('click', scanAnother);
 els.details.addEventListener('toggle', () => els.details.open && renderDetails());

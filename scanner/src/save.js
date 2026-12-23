@@ -12,16 +12,19 @@ const SAVED_BY_CLAUDE = new Set(
 /** True in a page that claude.ai shows in its frame. */
 export const inClaude = !!(window.claude && typeof window.claude.use === 'function');
 
-let claudeDownloads = null;
+/** The save function of claude.ai. null when it has none for this visitor, undefined until it has said so. */
+let claudeDownloads;
 if (inClaude) {
   window.claude
     .use('downloads')
-    .then((downloads) => (claudeDownloads = downloads))
-    .catch(() => {});
+    .catch(() => null)
+    .then((downloads) => (claudeDownloads = downloads));
 }
 
 /** Opened from the Home Screen. A download there covers the page with a file view that has no way back. */
 const isHomeScreenApp = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+const NOT_IN_CLAUDE = 'Claude cannot save files here. Open this page in Safari and scan again.';
 
 // Always as plain bytes: with a real type, Safari may add or change the extension.
 const PLAIN = 'application/octet-stream';
@@ -47,7 +50,10 @@ export function waysToSave(file) {
   return ways;
 }
 
-/** Call from a tap. Resolves with a sentence that says what happened, or '' when there is nothing to say. */
+/**
+ * Call from a tap. Resolves with `isSaved`, as far as the page can tell, and with a `note` that says what happened,
+ * '' when there is nothing to say.
+ */
 export function saveFile(file, way) {
   if (way === 'claude') return saveInClaude(file);
   if (way === 'share') return share(file);
@@ -57,10 +63,11 @@ export function saveFile(file, way) {
 async function share(file) {
   try {
     await navigator.share(shareable(file));
-    return '';
+    return { isSaved: true, note: 'Done. If you chose Save to Files, it is in the Files app.' };
   } catch (error) {
-    if (error && error.name === 'AbortError') return ''; // the sheet was closed
-    return 'The share sheet did not open. Tap again, or use Download.';
+    // The first: it was closed again. The second: it is about to open, and this was another tap.
+    const isFine = !!error && ['AbortError', 'InvalidStateError'].includes(error.name);
+    return { isSaved: false, note: isFine ? '' : `The share sheet did not open. Tap again${isHomeScreenApp ? '' : ', or use Download'}.` };
   }
 }
 
@@ -71,24 +78,26 @@ async function download(file) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  return 'Look for it in Downloads, in the Files app.';
+  return { isSaved: true, note: 'Look for it in Downloads, in the Files app.' };
 }
 
 async function saveInClaude(file) {
-  if (!claudeDownloads) return 'Claude is not ready to save files yet. Try again in a moment.';
+  const notSaved = (note) => ({ isSaved: false, note });
+  if (claudeDownloads === undefined) return notSaved('Claude is not ready to save files yet. Try again in a moment.');
+  if (!claudeDownloads) return notSaved(NOT_IN_CLAUDE);
   const extension = file.name.slice(file.name.lastIndexOf('.') + 1).toLowerCase();
-  const plain = file.name.includes('.') && SAVED_BY_CLAUDE.has(extension);
+  const plain = file.name.includes('.') && SAVED_BY_CLAUDE.has(extension) && file.bytes.byteLength > 0; // it refuses empty files
   const filename = plain ? file.name : `${file.name}.zip`;
   const data = plain ? new Blob([file.bytes], { type: file.type || PLAIN }) : new Blob([zipOf(file.name, new Uint8Array(file.bytes))], { type: 'application/zip' });
   try {
     await claudeDownloads.save({ filename, data });
-    return plain ? `Saved as ${filename}.` : `Saved as ${filename}. Tap it in the Files app to unpack it.`;
+    return { isSaved: true, note: `Saved as ${filename}.${plain ? '' : ' Tap it in the Files app to unpack it.'}` };
   } catch (error) {
     const code = error && error.code;
-    if (code === 'declined') return 'Not saved.';
-    if (code === 'rate_limited') return 'Claude is still busy with the last file. Try again in a moment.';
-    if (code === 'too_large') return 'Claude does not save files of this size.';
-    return 'Claude cannot save files here. Open this page in Safari and scan again.';
+    if (code === 'declined') return notSaved('Not saved.');
+    if (code === 'rate_limited') return notSaved('Claude is still busy with the last file. Try again in a moment.');
+    if (code === 'too_large') return notSaved('Claude does not save files of this size.');
+    return notSaved(NOT_IN_CLAUDE);
   }
 }
 
