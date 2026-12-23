@@ -41,7 +41,7 @@ Times are for 100 KiB that does not compress, when every code is read. Text and 
 | Fast | 375 px | 20 | 4 s | 5 MB |
 | Dense | 370 px, very small modules | 12 | 3 s | 11.8 MB |
 
-If the scanner struggles, choose Steady. Dense needs a sharp, bright screen and a steady hand.
+If the scanner struggles, choose Steady; that starts the transfer over. Dense needs a sharp, bright screen and a steady hand.
 
 ### What "380 px" means here
 
@@ -52,17 +52,19 @@ limit is meant in physical pixels, turn on *Fine tune › Count the 380 px in ph
 ## Use the scanner page
 
 The iPhone needs iOS 17 or later. The page has to come from an `https://` address, because Safari gives the camera to no other.
-GitHub Pages does this for a public repository, free of charge, and it can be switched on from the iPhone:
+GitHub Pages does this free of charge for a public repository, and it can be switched on from the iPhone:
 
 1. In Safari, sign in to GitHub and open <https://github.com/ba5eem/100kb/settings/pages>. Signed out, it is a 404.
 2. Under *Build and deployment*, choose *Deploy from a branch*, then `main` and `/ (root)`, and save.
-3. After a few minutes, both pages are at <https://ba5eem.github.io/100kb/>.
+3. After a few minutes, both pages are at <https://ba5eem.github.io/100kb/>. With a free GitHub account, making the repository
+   private takes them offline again.
 
 Then open that address in Safari and tap **Scan**, and on the other screen **Send**. Apps that show web pages themselves often
 have no camera for them.
 
 The page also reads the code from a video, which helps where the camera is not available. A screen recording of the sender page
-works too, so a single iPhone is enough to try it out. Once it is open, the page needs no network.
+works too, so a single iPhone is enough to try it out. Record for at least twice the scan time that stands below the code. Once it
+is open, the page needs no network.
 
 ## Install the app
 

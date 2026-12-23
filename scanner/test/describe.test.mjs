@@ -45,6 +45,15 @@ test('says that it lost sight of the code and that the pieces are kept, and no l
   assert.equal(status.pace, '');
 });
 
+test('a code that is in view but unreadable is not lost, also when pieces have arrived', () => {
+  const status = scan({ notice: 'unreadable', sinceLastRead: 2, progress: progress(61), rate: 3 });
+  assert.equal(status.title, 'The code is not sharp enough');
+  assert.match(status.detail, /Move back.*inside the square/);
+  assert.equal(status.pieces, '61 of 83 pieces');
+  assert.equal(status.pace, '');
+  assert.match(scan({ notice: 'unreadable', isSmall: true, sinceLastRead: 2, progress: progress(61) }).detail, /Move closer/);
+});
+
 test('gives the camera a moment after scanning was taken up again', () => {
   assert.equal(scan({ sinceLastRead: 60, searchingFor: 0.5, progress: progress(61) }).title, 'Receiving');
   assert.equal(scan({ sinceLastRead: 60, searchingFor: 3, progress: progress(61) }).title, 'Lost sight of the code');
@@ -113,7 +122,7 @@ test('every camera problem says what to do', () => {
   const refused = { name: 'NotAllowedError' };
   assert.match(cameraProblem(refused, safari).detail, /choose Allow/);
   assert.match(cameraProblem(refused, { ...safari, atOnce: true }).detail, /Website Settings/);
-  assert.match(cameraProblem(refused, { ...safari, inFrame: true, atOnce: true }).detail, /start the camera again.*open this one in Safari/);
+  assert.match(cameraProblem(refused, { ...safari, inFrame: true, atOnce: true }).detail, /start the camera again.*Permissions menu of this artifact.*open this one in Safari/);
   assert.match(cameraProblem(refused, { ...safari, inApp: true }).detail, /Open it in Safari/);
   for (const name of ['NotFoundError', 'NotReadableError', 'OverconstrainedError', 'TypeError', '']) {
     const { title, detail } = cameraProblem({ name }, safari);
@@ -125,7 +134,7 @@ test('says why a recording did not bring the whole file', () => {
   const counts = (changes) => ({ nothing: 0, unreadable: 0, other: 0, newer: 0, finished: 0, piece: 0, ...changes });
   const after = (changes) => recordingProblem({ width: 1080, height: 1920, counts: counts({ piece: 90 }), standsStill: false, progress: progress(61), ...changes });
   assert.match(after({}).title, /ended too early/);
-  assert.match(after({}).detail, /22 pieces are missing; the ones you have are kept/);
+  assert.match(after({}).detail, /for longer.*twice the scan time.*22 pieces are missing; the ones you have are kept while this page stays open/);
   assert.match(after({ progress: progress(82) }).detail, /1 piece is missing/);
   assert.match(after({ width: 480, height: 360 }).title, /too small/);
   assert.match(after({ standsStill: true, progress: progress(1) }).detail, /Tap Play/);

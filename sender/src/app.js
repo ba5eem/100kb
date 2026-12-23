@@ -11,6 +11,7 @@ import {
   QUIET_ZONE_MODULES,
   MAX_CONTENT_LENGTH,
 } from './core/index.js';
+import { screenKeeper } from './awake.js';
 import { numericQR } from './qr.js';
 
 /** The rule this page exists to keep: the code, quiet zone included, is never wider than this. */
@@ -22,7 +23,7 @@ const SLOW_BUILDS_BEFORE_QUICK_MASK = 8;
 
 const PRESETS = [
   { key: 'steady', label: 'Steady', version: 17, rate: 10, note: 'Larger modules at a slower pace. Use it on a small or dim screen, or when progress stalls.' },
-  { key: 'balanced', label: 'Balanced', version: 25, rate: 12, note: 'The default: a 117-module code, 12 times a second.' },
+  { key: 'balanced', label: 'Balanced', version: 25, rate: 12, note: 'The default: a 117-module code, 12 times a second. Changing to Steady or Dense starts the transfer over.' },
   { key: 'fast', label: 'Fast', version: 25, rate: 20, note: 'The same code as Balanced, shown faster. Wants a steady hand and a recent iPhone.' },
   { key: 'dense', label: 'Dense', version: 40, rate: 12, note: 'The largest QR code there is. Fastest and hardest to read: it wants a sharp screen and a very steady hand.' },
 ];
@@ -32,7 +33,7 @@ const SAMPLE_NAME = 'sample-100KiB.bin';
 const $ = (id) => document.getElementById(id);
 const els = {
   canvas: $('code'), plate: document.querySelector('.plate'), dimension: document.querySelector('.dimension'),
-  widthPx: $('width-px'), widthUnit: $('width-unit'), moduleNote: $('module-note'), seq: $('seq'),
+  widthPx: $('width-px'), widthUnit: $('width-unit'), moduleNote: $('module-note'), timeNote: $('time-note'), seq: $('seq'),
   status: $('status'), statusText: $('status-text'), toggle: $('toggle'), restart: $('restart'),
   file: $('file'), textToggle: $('text-toggle'), textBox: $('text-box'), text: $('text'), textSend: $('text-send'),
   sample: $('sample'), error: $('error'), presets: $('presets'), presetNote: $('preset-note'),
@@ -211,7 +212,7 @@ function layoutCanvas(box) {
   els.widthPx.textContent = state.cramped ? '—' : trim(state.devicePixels ? view.side : cssSide);
   els.widthUnit.textContent = state.devicePixels ? 'screen pixels wide' : 'px wide';
   const perModule = state.devicePixels ? `${view.pxPerModule} screen pixels` : `${trim(view.pxPerModule / dpr)} px`;
-  els.moduleNote.textContent = `${perModule} per module, ${modules - 2 * QUIET_ZONE_MODULES} modules across.`;
+  els.moduleNote.textContent = `${perModule} per module`;
   if (state.cramped) showError('This window is too narrow for a code of this size. Widen it, or choose a smaller code under Fine tune.');
 }
 
@@ -345,9 +346,11 @@ function renderReadout() {
   if (state.tx) {
     els.rCodes.textContent = `${state.tx.blockCount.toLocaleString('en-US')}, any of them`;
     els.rTime.textContent = `about ${formatSeconds((state.tx.blockCount + 2) / rate)}`;
+    els.timeNote.textContent = ` · scan time ${els.rTime.textContent}`; // on a phone, the read-out is far below the code
   } else {
     els.rCodes.textContent = '—';
     els.rTime.textContent = '—';
+    els.timeNote.textContent = '';
   }
   els.canvas.setAttribute('aria-label', `Animated QR code carrying ${state.source.name || 'the payload'}`);
 }
@@ -428,18 +431,7 @@ async function takeFile(file) {
   }
 }
 
-let wakeLock = null;
-
-/** Keeps the screen on while codes are playing; the browser drops the lock whenever the tab is hidden. */
-function keepAwake() {
-  if (!navigator.wakeLock) return;
-  if (state.playing && document.visibilityState === 'visible') {
-    navigator.wakeLock.request('screen').then((lock) => (wakeLock = lock)).catch(() => {});
-  } else if (wakeLock) {
-    wakeLock.release().catch(() => {});
-    wakeLock = null;
-  }
-}
+const keepAwake = screenKeeper(() => state.playing);
 
 function setPlaying(playing) {
   state.playing = playing;
@@ -570,7 +562,6 @@ function start(saved) {
   });
 
   watchCanvasSize();
-  document.addEventListener('visibilitychange', keepAwake);
 
   // Inside a Claude artifact a republish reloads the page; hand the settings over so they survive it.
   const hot = window.claude && window.claude.hot;

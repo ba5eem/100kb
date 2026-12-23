@@ -20,6 +20,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildEnvelope, Transmission, QUIET_ZONE_MODULES, frameGeometry } from '../../sender/src/core/index.js';
 import { numericQR } from '../../sender/src/qr.js';
+import { withSafariLock } from './safari-lock.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -302,6 +303,27 @@ console.log('On a phone');
   }
   if (shotDir) await page.screenshot({ path: join(shotDir, 'sender-phone.png'), fullPage: true });
   await context.close();
+}
+
+console.log('Screen lock');
+{
+  const page = await browser.newPage();
+  await page.addInitScript(withSafariLock);
+  await page.goto(pageUrl);
+  await page.evaluate(() => window.agqrSender.ready);
+  const holds = async (count, when) => {
+    const isSo = await page.waitForFunction((wanted) => window.locks === wanted, count, { timeout: 2000 }).then(() => true, () => false);
+    check(isSo, `${when}, ${await page.evaluate(() => window.locks)} locks keep the screen on, not ${count}`);
+  };
+  await holds(0, 'before the first tap');
+  await page.click('#sample');
+  await holds(1, 'after a tap');
+  await page.click('#toggle');
+  await holds(0, 'paused');
+  await page.waitForTimeout(1200); // longer than a tap counts
+  await page.evaluate(() => window.agqrSender.play());
+  await holds(1, 'playing again');
+  await page.close();
 }
 
 console.log('Cadence');

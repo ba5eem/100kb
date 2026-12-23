@@ -57,6 +57,9 @@ const TOO_OLD = {
   detail: 'The sender uses a newer format. Open the scanner page that came with it.',
 };
 
+/** From closer by, the picture is not sharp, and the reader does not even notice that there is a code. */
+const DISTANCE = 'from at least 25 cm (10 inches) away';
+
 const KEEP_OPEN = 'Keep this page open while the recording plays.';
 
 /**
@@ -112,17 +115,17 @@ export function describe({ source, paused, needsTap, starting, searchingFor, sin
     status.kind = 'finished';
     status.title = 'This file has already arrived';
     status.detail = 'Start the next transfer on the sender page. To receive this file again, point the camera away for a moment.';
+  } else if (camera && notice === 'unreadable' && !inSight && searchingFor > LOST_SIGHT_AFTER) {
+    status.kind = 'unreadable';
+    status.title = isSmall ? 'The code is too small in the picture' : 'The code is not sharp enough';
+    status.detail = isSmall ? 'Move closer and hold still.' : 'Move back a little and hold still. The whole code must be inside the square.';
   } else if (!progress) {
     if (!camera) {
       status.title = 'Looking for the code in the recording';
       status.detail = KEEP_OPEN;
-    } else if (notice === 'unreadable' && searchingFor > LOST_SIGHT_AFTER) {
-      status.kind = 'unreadable';
-      status.title = isSmall ? 'The code is too small in the picture' : 'The code is not sharp enough';
-      status.detail = isSmall ? 'Move closer and hold still.' : 'Move back a little and hold still. The whole code must be inside the square.';
     } else if (searchingFor < TIPS_AFTER) {
       status.title = 'Point the camera at the code';
-      status.detail = 'Fit the whole code inside the square, from at least 25 cm (10 inches) away.';
+      status.detail = `Fit the whole code inside the square, ${DISTANCE}.`;
     } else {
       status.kind = 'tips';
       status.title = 'No code found yet';
@@ -136,7 +139,7 @@ export function describe({ source, paused, needsTap, starting, searchingFor, sin
   } else {
     status.kind = 'lost';
     status.title = 'Lost sight of the code';
-    status.detail = 'Point the camera at it again. The pieces you have are kept.';
+    status.detail = `Point the camera at it again, ${DISTANCE}. The pieces you have are kept.`;
   }
 
   if (progress) {
@@ -171,7 +174,7 @@ export function cameraProblem(error, { inApp, inFrame, atOnce }) {
     if (inFrame) {
       return {
         title: 'The camera was not allowed',
-        detail: 'If you have just allowed it, start the camera again. The Claude app has no camera for pages: open this one in Safari, or use a recording.',
+        detail: `If you have just allowed it, start the camera again. If you said no to Claude's question, allow it in the Permissions menu of this artifact. The Claude app has no camera for pages: open this one in Safari, or use a recording.`,
       };
     }
     if (atOnce) {
@@ -207,7 +210,7 @@ export function recordingProblem({ width, height, counts, standsStill, progress 
   let kept = '';
   if (progress) {
     const missing = progress.blockCount - progress.rank;
-    kept = ` ${grouped(missing)} ${missing === 1 ? 'piece is' : 'pieces are'} missing; the ones you have are kept.`;
+    kept = ` ${grouped(missing)} ${missing === 1 ? 'piece is' : 'pieces are'} missing; the ones you have are kept while this page stays open.`;
   }
   if (Math.min(width, height) < SMALL_RECORDING) {
     return {
@@ -231,7 +234,10 @@ export function recordingProblem({ width, height, counts, standsStill, progress 
       detail: 'Film the moving code so that it fills most of the width, hold still, and record for 20 seconds.',
     };
   }
-  return { title: 'The recording ended too early', detail: `Record the code again and choose that recording too.${kept}` };
+  return {
+    title: 'The recording ended too early',
+    detail: `Record the code for longer, best for twice the scan time below it, and choose that recording too.${kept}`,
+  };
 }
 
 /** Why no code can be read on this page at all. */

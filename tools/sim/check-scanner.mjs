@@ -4,7 +4,7 @@
 //
 //   - live from the camera, with the default codes and with the densest, and save it unchanged. It asks for the back
 //     camera, zooms in, keeps the screen on, and turns the camera off afterwards;
-//   - from a code that is larger than the square, because the phone is held close;
+//   - from a code that is larger than the square, because the phone is held close, and after it was held too close;
 //   - from a recording, also when the first one was cut short, when it plays only after a tap, when it stands still
 //     although the browser says that it plays, and when not all of it is read in one go;
 //   - from an iPhone's recording of its own screen, on which the sender page plays;
@@ -32,6 +32,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { capturePage } from './capture-page.mjs';
+import { withSafariLock } from './safari-lock.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -104,10 +105,10 @@ let failures = 0;
  * Runs a scenario on the page in a browser of its own.
  * @param {object} scenario
  * @param {string} [scenario.film]  what its camera shows: one of `films`; none, and there is no camera
- * @param {() => void} [scenario.before]  runs in the page before its own script
+ * @param {(() => void) | Array<() => void>} [scenario.before]  runs in the page before its own script
  * @param {(tools: object) => Promise<string>} scenario.steps  returns a remark for the report
  */
-async function run(name, { film, before, steps }) {
+async function run(name, { film, before = [], steps }) {
   const problems = [];
   const check = (ok, message) => {
     if (!ok) problems.push(message);
@@ -123,7 +124,7 @@ async function run(name, { film, before, steps }) {
     page.on('pageerror', (error) => problems.push(`script error: ${error}`));
     page.on('console', (message) => message.type() === 'error' && problems.push(`console: ${message.text()}`));
     page.on('request', (request) => request.url() !== url && !/^(blob|data):/.test(request.url()) && problems.push(`the page asked for ${request.url()}`));
-    if (before) await page.addInitScript(before);
+    for (const script of [before].flat()) await page.addInitScript(script);
     await page.goto(url);
     const tools = {
       page,
@@ -136,6 +137,17 @@ async function run(name, { film, before, steps }) {
         const arrived = await page.waitForFunction((text) => document.getElementById('title').textContent === text, title, { timeout: seconds * 1000 }).then(() => true, () => false);
         check(arrived, `expected "${title}", but the page says "${await tools.title()}"`);
         return arrived;
+      },
+      /** The page may not say one thing and then another while the person does what it says. */
+      async sticksToIt(seconds = 3) {
+        const said = await page.evaluate(async (until) => {
+          const texts = new Set();
+          for (const end = performance.now() + until * 1000; performance.now() < end; await new Promise((done) => setTimeout(done, 50))) {
+            texts.add(`${document.getElementById('title').textContent}. ${document.getElementById('detail').textContent}`);
+          }
+          return [...texts];
+        }, seconds);
+        check(said.length === 1, `what it says changes back and forth: ${said.join(' / ')}`);
       },
       /** Waits for the file and compares it with what was sent. */
       async receives(sent, name, seconds) {
@@ -242,7 +254,7 @@ async function screenRecording(codes) {
 
 // ---------- what a person does ----------
 
-async function live({ page, check, says, receives, fits, shot, report }) {
+async function live({ page, check, says, sticksToIt, receives, fits, shot, report }) {
   await fits('start');
   await shot('start');
   await page.click('#camera');
@@ -250,15 +262,15 @@ async function live({ page, check, says, receives, fits, shot, report }) {
   await fits('receiving');
   await pause(1500);
   await shot('receiving');
-  const { camera, zoom, locks } = await page.evaluate(() => window.asked);
+  const { camera, zoom } = await page.evaluate(() => window.asked);
   const { facingMode, width, height, frameRate } = camera.video;
   check(facingMode.ideal === 'environment' && width.ideal === 1920 && height.ideal === 1080 && frameRate.ideal === 30, `it asks for the camera ${JSON.stringify(camera)}`);
   check(zoom && zoom.zoom.ideal === 1.9 && zoom.width.ideal === 1920, `it zooms with ${JSON.stringify(zoom)}`);
-  check(locks === 1, 'the screen may go dark while it scans');
+  check((await page.evaluate(() => window.locks)) === 1, 'the screen may go dark while it scans');
   const file = await receives(sample, 'sample-100KiB.bin', 20);
   if (!file) return '';
   await fits('result');
-  const left = await page.evaluate(() => ({ on: window.asked.tracks.filter((track) => track.readyState === 'live').length, locks: window.asked.locks }));
+  const left = await page.evaluate(() => ({ on: window.asked.tracks.filter((track) => track.readyState === 'live').length, locks: window.locks }));
   check(left.on === 0 && left.locks === 0, `with the file there, ${left.on} cameras are on and ${left.locks} locks keep the screen on`);
   await shot('result');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
@@ -268,15 +280,7 @@ async function live({ page, check, says, receives, fits, shot, report }) {
   // the sender goes on showing the same file
   await page.click('#again');
   await says('This file has already arrived', 8);
-  const titles = await page.evaluate(async () => {
-    const seen = new Set();
-    for (let i = 0; i < 60; i++) {
-      seen.add(document.getElementById('title').textContent);
-      await new Promise((done) => setTimeout(done, 50));
-    }
-    return [...seen];
-  });
-  check(titles.length === 1, `the title changes back and forth: ${titles.join(', ')}`);
+  await sticksToIt();
   await page.click('#stop');
   check(await page.isVisible('#camera'), 'there is no way to start again after Stop');
   return `${file.seconds.toFixed(1)} s, ${pictures.piece} pictures read, ${pictures.unreadable} not, ${readMs} ms each, ${pixelsPerModule} pixels per module`;
@@ -284,7 +288,7 @@ async function live({ page, check, says, receives, fits, shot, report }) {
 
 /** A phone that notes what the page wants from it. */
 function withWitness() {
-  window.asked = { camera: null, zoom: null, tracks: [], locks: 0 };
+  window.asked = { camera: null, zoom: null, tracks: [] };
   const { getUserMedia } = MediaDevices.prototype;
   MediaDevices.prototype.getUserMedia = async function (wishes) {
     window.asked.camera = wishes;
@@ -294,16 +298,6 @@ function withWitness() {
     track.applyConstraints = async (changes) => (window.asked.zoom = changes);
     window.asked.tracks.push(track);
     return stream;
-  };
-  WakeLock.prototype.request = async () => {
-    window.asked.locks++;
-    return {
-      released: false,
-      async release() {
-        this.released = true;
-        window.asked.locks--;
-      },
-    };
   };
 }
 
@@ -315,42 +309,77 @@ async function sticker({ page, receives, shot }) {
   return file ? `${file.seconds.toFixed(1)} s` : '';
 }
 
-/** A camera that sees the code a little smaller, and next to it another one that is damaged. */
-function withSticker() {
+/** A camera whose pictures are painted by `window.paint(context, video)`. */
+function withPainter() {
   const { getUserMedia } = MediaDevices.prototype;
   MediaDevices.prototype.getUserMedia = async function (...rest) {
     const video = Object.assign(document.createElement('video'), { srcObject: await getUserMedia.apply(this, rest), muted: true });
     await video.play();
     const canvas = Object.assign(document.createElement('canvas'), { width: 1920, height: 1080 });
     const context = canvas.getContext('2d');
-    // The three corners of a QR code with 29 modules, and noise where the rest should be.
-    const isDark = (x, y) => {
-      const [u, v] = [Math.min(x, 28 - x), Math.min(y, 28 - y)];
-      if (u > 7 || v > 7 || (x > 20 && y > 20)) return Math.random() < 0.5;
-      const ring = Math.max(Math.abs(u - 3), Math.abs(v - 3));
-      return ring < 2 || ring === 3;
+    const next = () => {
+      window.paint(context, video);
+      video.requestVideoFrameCallback(next);
     };
-    const modules = Array.from({ length: 29 }, (_, y) => Array.from({ length: 29 }, (_, x) => isDark(x, y)));
-    const paint = () => {
-      context.fillStyle = '#dddddd';
-      context.fillRect(0, 0, 1920, 1080);
-      context.drawImage(video, 140, 135, 1440, 810);
-      context.fillStyle = '#ffffff';
-      context.fillRect(1124, 464, 152, 152);
-      context.fillStyle = '#111111';
-      modules.forEach((row, y) => row.forEach((dark, x) => dark && context.fillRect(1142 + 4 * x, 482 + 4 * y, 4, 4)));
-      video.requestVideoFrameCallback(paint);
-    };
-    paint();
+    next();
     return canvas.captureStream();
   };
 }
 
+/** The code a little smaller, and next to it another one that is damaged. */
+function withSticker() {
+  // The three corners of a QR code with 29 modules, and noise where the rest should be.
+  const isDark = (x, y) => {
+    const [u, v] = [Math.min(x, 28 - x), Math.min(y, 28 - y)];
+    if (u > 7 || v > 7 || (x > 20 && y > 20)) return Math.random() < 0.5;
+    const ring = Math.max(Math.abs(u - 3), Math.abs(v - 3));
+    return ring < 2 || ring === 3;
+  };
+  const modules = Array.from({ length: 29 }, (_, y) => Array.from({ length: 29 }, (_, x) => isDark(x, y)));
+  window.paint = (context, video) => {
+    context.fillStyle = '#dddddd';
+    context.fillRect(0, 0, 1920, 1080);
+    context.drawImage(video, 140, 135, 1440, 810);
+    context.fillStyle = '#ffffff';
+    context.fillRect(1124, 464, 152, 152);
+    context.fillStyle = '#111111';
+    modules.forEach((row, y) => row.forEach((dark, x) => dark && context.fillRect(1142 + 4 * x, 482 + 4 * y, 4, 4)));
+  };
+}
+
+/** Out of focus while `window.blur` is set, as when the phone is held too close. */
+function withBlur() {
+  window.paint = (context, video) => {
+    context.filter = window.blur ? `blur(${window.blur}px)` : 'none';
+    context.drawImage(video, 0, 0);
+  };
+}
+
+/** Closer and closer: the page has to say what would help, although some pieces have arrived. */
+async function blurred({ page, check, says, sticksToIt, detail, receives, fits, shot }) {
+  await page.click('#camera');
+  await page.waitForFunction(() => window.agqrScanner.report().progress?.rank > 10, null, { timeout: 8000 });
+  await page.evaluate(() => (window.blur = 2.2)); // the reader sees that there is a code
+  await says('The code is not sharp enough', 5);
+  check(/Move back.*inside the square/.test(await detail()), `it says "${await detail()}"`);
+  await sticksToIt();
+  await fits('blurred');
+  await page.evaluate(() => (window.blur = 6)); // and now it does not
+  await says('Lost sight of the code', 5);
+  check(/25 cm.*are kept/.test(await detail()), `it says "${await detail()}"`);
+  await fits('lost');
+  await shot('camera');
+  await page.evaluate(() => (window.blur = 0));
+  const file = await receives(sample, 'sample-100KiB.bin', 15);
+  return file ? `${file.seconds.toFixed(1)} s` : '';
+}
+
 /** Too far away, the advice must not be to move back. */
-async function far({ page, check, says, detail, shot, report }) {
+async function far({ page, check, says, sticksToIt, detail, shot, report }) {
   await page.click('#camera');
   await says('The code is too small in the picture', 8);
   check(/Move closer/.test(await detail()), `it says "${await detail()}"`);
+  await sticksToIt(5);
   await shot('camera');
   return `${(await report()).pixelsPerModule} pixels per module`;
 }
@@ -392,10 +421,14 @@ async function recordings({ page, check, says, detail, receives, another, shot, 
   return `${rank} of ${blockCount} pieces from the first second and a half, the rest from the next one`;
 }
 
-async function screen({ page, receives, report }) {
+async function screen({ page, check, receives, report }) {
   const recording = await screenRecording(90);
+  const [library] = await Promise.all([page.waitForEvent('filechooser'), page.click('#recording-label')]);
+  await pause(1500); // finding it takes longer than a tap counts
   const chosen = Date.now();
-  await page.setInputFiles('#recording', recording);
+  await library.setFiles(recording);
+  const isKeptOn = await page.waitForFunction(() => window.locks === 1, null, { timeout: 3000 }).then(() => true, () => false);
+  check(isKeptOn, 'the screen may go dark while it reads the recording');
   if (!(await receives(sample, 'sample-100KiB.bin', 40))) return '';
   const { width, height, seconds } = (await report()).recording;
   return `${width} × ${height}, ${seconds} s long, read in ${((Date.now() - chosen) / 1000).toFixed(1)} s`;
@@ -639,7 +672,7 @@ function withLockdown() {
 
 /** What runs at the same time stands in one group: a phone has nothing else to do while it scans. */
 const groups = [
-  { live: { film: 'balanced', before: withWitness, steps: live }, text: { film: 'text', before: withShareSheet, steps: text } },
+  { live: { film: 'balanced', before: [withWitness, withSafariLock], steps: live }, text: { film: 'text', before: withShareSheet, steps: text } },
   {
     dense: { film: 'dense', steps: scan },
     refused: { before: withRefusal, steps: refused },
@@ -649,7 +682,7 @@ const groups = [
     paused: { film: 'paused', steps: paused },
   },
   {
-    sticker: { film: 'balanced', before: withSticker, steps: sticker },
+    sticker: { film: 'balanced', before: [withPainter, withSticker], steps: sticker },
     far: { film: 'far', steps: far },
     soft: { film: 'soft', steps: far },
     nothing: { before: withWall, steps: nothing },
@@ -659,10 +692,11 @@ const groups = [
   { recordings: { film: 'dense', steps: recordings }, few: { film: 'balanced', before: withFewAnnouncements, steps: replayed } },
   {
     close: { film: 'close', steps: scan },
+    blurred: { film: 'balanced', before: [withPainter, withBlur], steps: blurred },
     'low-power': { before: withLowPower, steps: lowPower },
     standstill: { before: withStandstill, steps: standstill },
   },
-  { screen: { steps: screen } },
+  { screen: { before: withSafariLock, steps: screen } },
 ];
 const names = groups.flatMap((group) => Object.keys(group));
 const unknown = (only || []).filter((name) => !names.includes(name));

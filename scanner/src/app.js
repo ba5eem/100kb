@@ -6,6 +6,7 @@ import { Camera, listCameras } from './camera.js';
 import {
   STANDS_STILL_AFTER, cameraProblem, describe, formatBytes, formatSeconds, grouped, isTooSmall, readerProblem, recordingProblem,
 } from './describe.js';
+import { screenKeeper } from '../../sender/src/awake.js';
 import { FramePump, finderSquare, middleSquare, wholePicture } from './pump.js';
 import { copyText, inClaude, saveFile, waysToSave } from './save.js';
 
@@ -72,6 +73,7 @@ const state = {
   notice: '', // what else is in view: 'newer', 'finished' or 'unreadable'
   noticeAt: 0,
   isSmall: false, // the code is too small in the picture
+  sizeAt: 0, // when its size was last known
   file: null,
   mayForget: false, // the file has been saved, or the person does not want it
   passes: 0, // how often the recording has been played
@@ -141,8 +143,9 @@ function onAnswer(answer) {
     stats.pixelsPerModule = answer.side / answer.modules;
     const fill = answer.side / finderSquare(els.video.videoWidth, els.video.videoHeight).width;
     state.isSmall = isTooSmall({ isRead, pixelsPerModule: stats.pixelsPerModule, fill }, state.isSmall);
-  } else if (!isRead) {
-    state.isSmall = false; // the reader cannot tell how large it is, as a rule because it is cut off
+    state.sizeAt = now;
+  } else if (!isRead && now - state.sizeAt > IN_VIEW_MS) {
+    state.isSmall = false; // the reader has not been able to tell its size for a while, as a rule because it is cut off
   }
 
   // A picture taken between two codes shows both at once and cannot be read. It says nothing against what the last one said.
@@ -588,20 +591,7 @@ function renderDetails() {
 
 // ---------- the phone ----------
 
-let screenLock = Promise.resolve(null);
-
-/** Keeps the screen on while scanning. The browser drops the lock whenever the page is hidden. */
-function keepAwake() {
-  if (!navigator.wakeLock) return;
-  screenLock = screenLock
-    .then(async (lock) => {
-      const isWanted = state.phase === 'scanning' && document.visibilityState === 'visible';
-      if (lock && !lock.released && isWanted) return lock;
-      if (lock) await lock.release();
-      return isWanted ? navigator.wakeLock.request('screen') : null;
-    })
-    .catch(() => null); // the screen may go dark, as it would without this
-}
+const keepAwake = screenKeeper(() => state.phase === 'scanning');
 
 /** iOS pauses the camera and the recording of a page in the background, and does not always wake them up again. */
 function onVisibility() {
@@ -610,7 +600,6 @@ function onVisibility() {
     if (state.camera) state.camera.revive();
     else if (!state.needsTap && !els.video.ended) playRecording();
   }
-  keepAwake();
 }
 
 // ---------- start ----------
