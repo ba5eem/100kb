@@ -109,7 +109,7 @@ extension ScanStatus {
             } else if wholeRate > 1 {
                 rateText = "\(wholeRate) new pieces per second"
             } else {
-                rateText = "Waiting for new pieces"
+                rateText = "No new pieces. Is the code moving?"
             }
             spoken.append(rateText)
             if snapshot.secondsRemaining != nil, rate >= 0.5 {
