@@ -86,18 +86,20 @@ for (const set of screenSets) {
 
 // ---- camera: one set of rendered screens per preset, filmed in several ways
 const sources = {};
-function screensFor(preset) {
-  if (!sources[preset]) {
-    const directory = join(out, 'source', preset);
-    sources[preset] = { directory, manifest: renderScreens({ out: directory, ...sample, ...PRESETS[preset], count: null }) };
+function screensFor(preset, file = sample) {
+  const key = `${preset}-${file.name}`;
+  if (!sources[key]) {
+    const directory = join(out, 'source', key);
+    sources[key] = { directory, manifest: renderScreens({ out: directory, ...file, ...PRESETS[preset], count: null }) };
   }
-  return sources[preset];
+  return sources[key];
 }
 
 const transfers = [
   { name: 'balanced', preset: 'balanced', required: true, camera: { fps: 30, 'px-per-module': 6.5, blur: 0.9 } },
   { name: 'fast', preset: 'fast', required: false, camera: { fps: 30, 'px-per-module': 6.5, blur: 0.9 } },
-  { name: 'steady', preset: 'steady', required: false, camera: { fps: 30, 'px-per-module': 8, blur: 0.9 }, seconds: 6 },
+  // the largest modules take the longest: a smaller file keeps this one short
+  { name: 'steady', preset: 'steady', file: { content: lcgBytes(5, 30000), name: 'steady-30kB.bin' }, required: false, camera: { fps: 30, 'px-per-module': 8, blur: 0.9 }, seconds: 7 },
   { name: 'dense', preset: 'dense', required: false, camera: { fps: 30, 'px-per-module': 5, blur: 0.8 } },
   { name: 'far and soft', preset: 'balanced', required: false, camera: { fps: 30, 'px-per-module': 4.5, blur: 1.2, tilt: 10 } },
 ];
@@ -108,7 +110,7 @@ for (const [preset, sizes] of [['steady', [3.5, 4.5, 6, 8]], ['balanced', [3.5, 
 
 const jobs = [];
 for (const transfer of quick ? transfers.slice(0, 1) : transfers) {
-  const source = screensFor(transfer.preset);
+  const source = screensFor(transfer.preset, transfer.file);
   const directory = join('camera', transfer.name.replace(/[^a-z0-9]+/gi, '-'));
   const seconds = quick ? 3 : transfer.seconds ?? 10;
   const args = [join(here, 'camera.py'), source.directory, '--record', join(out, directory), '--sensor', SENSOR.join('x'), '--late-ms', '700', '--limit-seconds', String(seconds), '--seed', '11'];

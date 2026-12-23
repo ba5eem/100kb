@@ -1,22 +1,17 @@
-# What needs Apple's software: the QR reader the app scans with (Vision) is run on pictures of AGQR codes,
-# and Xcode builds the app for the iOS Simulator without signing.
+# Xcode builds the app for the iOS Simulator, without signing: the one place where the app's Swift is compiled
+# against Apple's SDK. This needs a Mac, so it runs on a macOS runner.
 #
 # macOS runners cost about ten times as much as Linux runners on a private repository, so this workflow only
-# runs when something that affects the app or the reader changes, and a newer push cancels an older run.
+# runs when the app, its package or its project change, and a newer push cancels an older run.
 
-name: iOS
+name: iOS app
 
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - "ios/**"
-      - "tools/sim/camera.py"
-      - "tools/sim/render-frames.mjs"
-      - "tools/sim/vision-fixtures.mjs"
       - "tools/gen_xcodeproj.rb"
-      - "sender/src/core/**"
-      - "sender/src/qr.js"
       - ".github/workflows/ios.yml"
 
 permissions:
@@ -27,47 +22,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  apple:
-    name: Vision reads the codes, Xcode builds the app
+  build:
+    name: Xcode builds the app
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
 
       - name: Toolchain
         run: |
           sw_vers
           xcodebuild -version
-          swift --version
-          node --version
-          python --version
           mkdir -p "$RUNNER_TEMP/logs"
 
-      - name: Pictures for the Vision tests
-        run: |
-          npm ci --ignore-scripts
-          python -m pip install --quiet numpy opencv-python-headless
-          python -m pip install --quiet --only-binary :all: zxing-cpp || echo "no zxing-cpp wheel here: the report will not compare the two readers"
-          AGQR_PYTHON=python node tools/sim/vision-fixtures.mjs --out "$RUNNER_TEMP/vision"
-
-      - name: Swift tests, with Apple's QR reader on the pictures
-        env:
-          AGQR_VISION_REPORT: ${{ runner.temp }}/vision-report.md
-        run: |
-          set -o pipefail
-          AGQR_VISION_FIXTURES="$RUNNER_TEMP/vision" swift test --package-path ios/AGQRKit 2>&1 | tee "$RUNNER_TEMP/logs/swift-test.log"
-
-      - name: Vision report
-        if: ${{ !cancelled() }}
-        run: |
-          if [ -f "$RUNNER_TEMP/vision-report.md" ]; then cat "$RUNNER_TEMP/vision-report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Xcode reads the project
+        run: xcodebuild -list -project ios/AirGapQR.xcodeproj
 
       - name: Build the app for the iOS Simulator, without signing
-        if: ${{ !cancelled() && hashFiles('ios/AirGapQR.xcodeproj/project.pbxproj') != '' }}
         run: |
           set -o pipefail
           xcodebuild build \
@@ -77,11 +48,10 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee "$RUNNER_TEMP/logs/xcodebuild.log" | grep -E "error:|warning:|BUILD|^\*\*|Compiling|Linking|note: " || true
+            2>&1 | tee "$RUNNER_TEMP/logs/xcodebuild.log" | { grep -E "error:|warning:|^\*\* |^note: " || true; }
           grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/logs/xcodebuild.log"
 
       - name: The built app declares what it needs
-        if: ${{ success() && hashFiles('ios/AirGapQR.xcodeproj/project.pbxproj') != '' }}
         run: |
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/AirGapQR.app"
           test -d "$APP"
@@ -90,7 +60,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$APP/Info.plist"
 
-      - name: Turn compiler and test errors into annotations
+      - name: Turn compiler errors into annotations
         if: ${{ failure() }}
         run: |
           cd "$RUNNER_TEMP/logs"

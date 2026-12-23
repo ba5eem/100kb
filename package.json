@@ -4,7 +4,7 @@
   "private": true,
   "description": "AGQR: 100 KB through an animated QR code, for air-gapped transfer to an iOS app",
   "type": "module",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "scripts": {
     "build": "node sender/build.mjs",
     "test": "node --test \"sender/test/*.test.mjs\"",
