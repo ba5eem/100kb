@@ -362,6 +362,9 @@ static inline void project(const float *h, float x, float y, float *u, float *v)
   *u = (h[0] * x + h[1] * y + h[2]) * w;
   *v = (h[3] * x + h[4] * y + h[5]) * w;
 }
+// n times the variance. `least`: rounding makes it a little less than nothing where all is of one colour, as in a window over the picture or
+// where a lamp is reflected.
+static inline float spread(float s, float s2, int n, float least) { return maxf(s2 - s * s / n, least * n); }
 static float likeMarks(const photo *im, const float *h) {  // do the four corners really look like the marks? 1 = perfectly
   float worst = 1;
   for (int c = 0; c < 4; c++) {
@@ -382,7 +385,7 @@ static float likeMarks(const photo *im, const float *h) {  // do the four corner
         n++;
       }
     if (n < 180) return 0;
-    float r = (st - s * t / n) / rootf((s2 - s * s / n) * (t2 - t * t / n) + 1e-6f);
+    float r = (st - s * t / n) / rootf(spread(s, s2, n, 4) * (t2 - t * t / n) + 1e-6f);
     worst = minf(worst, r);
   }
   return worst;
@@ -609,7 +612,7 @@ static float fit(const int *list, int n, int cls, int dx, int dy) {
       t2 += b * b;
       st += a * b;
     }
-    total += (st - s * t / n) / rootf((s2 - s * s / n) * (t2 - t * t / n) + 1e-9f);
+    total += (st - s * t / n) / rootf(spread(s, s2, n, 1e-5f) * (t2 - t * t / n) + 1e-9f);
   }
   return total / 3;
 }
@@ -676,7 +679,6 @@ static float settle(pose *p, int cls, int zones, int reach, int order,
 static float acc[6][GRID * GRID];
 static float weightSum;
 static int added, theClass = -1;
-static int strange;                 // photos in a row that show another picture
 static float unit[6][GRID * GRID];  // this picture: v and v squared for three colours, with local light and contrast evened out
 static float contrast[3];           // spread of the light between the modules, as a share of its mean
 static void even(void) {            // the data are random, so any region of 41 x 41 modules has the same mean and spread
@@ -793,12 +795,52 @@ static float refine(pose *p) {  // shifts against what has been added up so far,
   }
   return all / (zones * zones);
 }
+// What the photos so far and this one have in common in some of the modules: n times the covariance
+typedef struct {
+  double n, a, b, ab;
+} pairs;
+static void pair(pairs *p, int c, int cell) {
+  double a = acc[c][fineIndex(cell)], b = unit[c][fineIndex(cell)];
+  p->n++;
+  p->a += a;
+  p->b += b;
+  p->ab += a * b;
+}
+static double common(const pairs *p) { return p->n ? p->ab - p->a * p->b / p->n : 0; }
+// Does this photo show another picture than the photos so far? Two photos from the same place are alike whatever they show, because the
+// camera adds the same moire to both. How much, tell the reference modules that have the same colour. What the data modules have in common
+// beyond that comes from the data. In simulated photos of all kinds, sharp and blurred ones mixed, it was .49 to 1.33 times what the
+// reference modules have in common beyond that if the picture was the same, and -.02 to .07 times if it was another one.
+static int isAnother(void) {
+  double known = 0, shared = 0;
+  for (int c = 0; c < 3; c++) {
+    static pairs same[512];
+    pairs all = {0}, data = {0};
+    memset(same, 0, sizeof same);
+    for (int k = 0; k < pilots; k++) {
+      const uint8_t *level = pilotLevel[theClass][k];
+      pair(&same[level[0] << 6 | level[1] << 3 | level[2]], c, pilotCell[k]);
+      pair(&all, c, pilotCell[k]);
+    }
+    for (int k = 0; k < DATA; k++)  // those farthest from the reference modules, whose light spreads when the photo is blurred
+      if (dataCell[k] % SIDE % 6 < 2 && dataCell[k] / SIDE % 6 < 2) pair(&data, c, dataCell[k]);
+    double camera = 0, n = pilots;
+    for (int g = 0; g < 512; g++)
+      if (same[g].n) {
+        camera += common(&same[g]);
+        n--;
+      }
+    camera /= n;
+    known += common(&all) / pilots - camera;
+    shared += common(&data) / data.n - camera;
+  }
+  return known > .15 * weightSum && shared < .25 * known;  // when the reference modules hardly fit, nothing can be said
+}
 void lux_reset(void) {
   layout();
   added = 0;
   weightSum = 0;
   theClass = -1;
-  strange = 0;
   memset(info, 0, sizeof info);
 }
 
@@ -884,8 +926,9 @@ static int addPhoto(const photo *im) {
     memcpy(t.bx, bent.bx, sizeof t.bx);  // the lens bends this photo like the last one
     memcpy(t.by, bent.by, sizeof t.by);
     same = compare(im, &t, px, .45f);
+    if (same >= .45f && isAnother()) again = 0;
   }
-  if (same < .45f) {
+  if (!again || same < .45f) {
     static const int steps[3][3] = {{3, 9, 2}, {6, 4, 3}, {8, 2, 3}};  // zones, reach, how freely the grid bends
     float drift;
     for (int k = 0; k < 3; k++) {
@@ -899,17 +942,16 @@ static int addPhoto(const photo *im) {
     if (again) {
       pose t = p;
       same = compare(im, &t, px, .3f);
+      if (isAnother()) again = 0;
     }
-    if (same < .3f) {  // not what has been added so far: a poor photo, or another picture
-      if (added && (same > .12f || match < .4f || ++strange < 2)) {
-        if (again) info[LUX_MATCH] = same;
-        return info[LUX_STATE] = LUX_POOR;
-      }
+    if (!again)
       added = 0;
+    else if (same < .3f) {  // the same picture, but one of the photos is too poor to put them together exactly
+      info[LUX_MATCH] = same;
+      return info[LUX_STATE] = LUX_POOR;
     }
   }
   if (added) info[LUX_MATCH] = same;
-  strange = 0;
   if (!added) {  // the first photo of a picture
     takeFine(im, &p, px);
     bent = p;

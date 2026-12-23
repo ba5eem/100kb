@@ -11,7 +11,7 @@ import { demand, drawingNote, grouped, inBytes, pictureName, shownName, tooLarge
 import { fit, inset, isZoomed } from './placement.js';
 import { encodePng } from './png.js';
 import { savePicture } from './save.js';
-import { TEST_FILE_NAME, testBytes } from './test-file.js';
+import { EASY_FILE_NAME, EASY_FILE_SIZE, TEST_FILE_NAME, testBytes } from './test-file.js';
 
 const PLAIN = 'application/octet-stream';
 /** What takes longer than this gets a word of explanation. */
@@ -23,8 +23,8 @@ const $ = (id) => document.getElementById(id);
 const els = {
   field: $('field'), masthead: $('masthead'), pick: $('pick'), stage: $('stage'), name: $('name'), size: $('size'), demand: $('demand'),
   note: $('note'), only: $('only'), more: $('more'), back: $('back'), file: $('file'), textToggle: $('text-toggle'), textBox: $('text-box'),
-  text: $('text'), textShow: $('text-show'), testFile: $('test-file'), busy: $('busy'), error: $('error'), scanTitle: $('scan-title'),
-  onMac: $('on-mac'), hash: $('hash'), save: $('save'), saveNote: $('save-note'), figures: $('figures'), ruler: $('ruler'),
+  text: $('text'), textShow: $('text-show'), testFile: $('test-file'), easyFile: $('easy-file'), busy: $('busy'), error: $('error'), scanTitle: $('scan-title'),
+  onMac: $('on-mac'), onSamsung: $('on-samsung'), onTelevision: $('on-television'), hash: $('hash'), save: $('save'), saveNote: $('save-note'), figures: $('figures'), ruler: $('ruler'),
 };
 
 /** What the picture on the screen holds; null until there is one. */
@@ -283,6 +283,10 @@ function chooseTestFile() {
   return choose('the test file', (choice) => show({ name: TEST_FILE_NAME, mime: PLAIN, bytes: testBytes() }, 'the test file', choice));
 }
 
+function chooseEasyFile() {
+  choose('the test file', (choice) => show({ name: EASY_FILE_NAME, mime: PLAIN, bytes: testBytes(EASY_FILE_SIZE) }, 'the test file', choice));
+}
+
 /** Whether a folder is among what is dropped. Browsers hand it over like a file, and not all of them fail to read it. */
 function hasFolder(transfer) {
   return Array.from(transfer.items || []).some((item) => {
@@ -373,6 +377,7 @@ function start() {
   });
   els.textShow.addEventListener('click', chooseText);
   els.testFile.addEventListener('click', chooseTestFile);
+  els.easyFile.addEventListener('click', chooseEasyFile);
   els.more.addEventListener('click', (event) => {
     event.preventDefault(); // some frames do not let their pages follow such a link
     els.scanTitle.scrollIntoView();
@@ -389,6 +394,8 @@ function start() {
   watchPlace();
   setText(els.demand, '\u00a0'); // this browser is not too old
   els.onMac.hidden = !isMac;
+  els.onSamsung.hidden = !/Android/.test(navigator.userAgent);
+  els.onTelevision.hidden = !hasMouse;
   place();
   screenKeeper(() => true)(); // whoever scans the picture does not touch this screen meanwhile
   return chooseTestFile();

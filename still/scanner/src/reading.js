@@ -8,7 +8,7 @@ import { CLASSES } from '../../js/lux.js';
 import { LIMITS } from './advice.js';
 import { lightOf } from './light.js';
 
-/** nothing: no picture in the photo. seen: too small or too blurred. poor: does not fit to those before. added: it helped. */
+/** nothing: no picture in the photo. seen: too small or too blurred. poor: too poor to help. added: it helped. */
 const STATES = { [NOTHING]: 'nothing', [SEEN]: 'seen', [ADDED]: 'added', [POOR]: 'poor' };
 
 /** The signal has risen when it is higher by this much, as a share of what is needed. */

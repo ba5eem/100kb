@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lux sender</title>
 <meta name="description" content="Shows a file as one still picture, at most 380 pixels wide, that the Lux scanner on an iPhone reads back, without any network.">
-<meta name="theme-color" content="#b5b5b5">
+<meta name="theme-color" content="#ffffff">
 <meta name="format-detection" content="telephone=no">
 <!-- Tools that turn pages dark would change the colours of the picture, or of what surrounds it. -->
 <meta name="color-scheme" content="only light">
@@ -52,7 +52,8 @@
         <input type="file" id="file" class="visually-hidden">
         <label class="button" for="file">Choose a file</label>
         <button type="button" class="button" id="text-toggle" aria-expanded="false" aria-controls="text-box">Type or paste text</button>
-        <button type="button" class="button" id="test-file">Use the test file</button>
+        <button type="button" class="button" id="test-file">Test file, 100 KB</button>
+        <button type="button" class="button" id="easy-file">Test file, 32 KB</button>
       </div>
       <div class="text-box" id="text-box" hidden>
         <label for="text">Text for the picture</label>
@@ -67,15 +68,22 @@
     <section class="group" id="scan" aria-labelledby="scan-title">
       <h2 class="tag" id="scan-title" tabindex="-1">How to scan it</h2>
       <ol class="steps">
-        <li>Set this screen to full brightness.</li>
+        <li>Set this screen to full brightness. Lay a phone or a tablet flat on the table.</li>
         <li>Turn night mode off: Night Shift, Night Light, f.lux. It takes the blue out of the picture.</li>
         <li>Set the browser zoom to 100&nbsp;%.</li>
-        <li>Open the Lux scanner on the iPhone.</li>
-        <li>Hold it straight over the picture, parallel to this screen, so that the picture fills its square. Do not go closer than about a hand’s length, 15&nbsp;to&nbsp;20&nbsp;cm (6&nbsp;to&nbsp;8&nbsp;inches), or it cannot focus.</li>
+        <li>Wipe the lens of the iPhone, and open the Lux scanner on it.</li>
+        <li>Hold it straight over the picture, about 30&nbsp;cm (12&nbsp;inches) away. Come closer slowly, until the picture nearly fills the square or stops getting sharper.</li>
         <li>Hold still until the signal is complete.</li>
       </ol>
       <p><b>Only one phone?</b> Take a screenshot of the picture and choose it in the scanner.</p>
-      <p><b>The signal does not get there?</b> Turn this screen until no lamp or window shows in it. <span id="on-mac" hidden>Open System Settings, Displays, and go one step towards Larger Text: at some sizes, a Mac blurs the picture. </span>Then try less data, such as a short text.</p>
+      <p><b>The signal does not get there?</b> Go through these, one after the other:</p>
+      <ul class="steps">
+        <li>Turn this screen until no lamp or window shows in it.</li>
+        <li id="on-mac" hidden>Open System Settings, Displays, and go one step towards Larger Text: at some sizes, a Mac blurs the picture.</li>
+        <li id="on-samsung" hidden>On a Samsung phone, open Settings, Display, Screen resolution, and choose the highest: at the others, some of them blur the picture. Then reload this page.</li>
+        <li id="on-television" hidden>If this is a television, choose its picture mode for a PC or for games. The others blur colours.</li>
+        <li>Show less. The test file of 32&nbsp;KB needs a third of the signal, and a short text needs a sixth.</li>
+      </ul>
     </section>
 
     <section class="group" aria-labelledby="hash-title">

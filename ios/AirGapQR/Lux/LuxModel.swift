@@ -445,7 +445,10 @@ final class LuxModel: ObservableObject {
         switch report.ending {
         case .file(let file)?:
             // Also when the camera has just been stopped or covered: the file is what everybody was waiting for.
-            guard stage == .preparing || stage == .scanning || stage == .stopped || stage == .reading else { return }
+            switch stage {
+            case .saving, .completed: return
+            default: break
+            }
             note(report)
             complete(file, elapsed: ScanClock.now() - (firstSeen ?? ScanClock.now()))
             return

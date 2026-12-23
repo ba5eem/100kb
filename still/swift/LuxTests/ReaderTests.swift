@@ -124,14 +124,15 @@ final class ReaderTests: XCTestCase {
         assertRead(5, "after it")
     }
 
-    /// Photos of a second picture never mix with the first. Today's core refuses them; a later one starts over with them.
+    /// Photos of a second picture never mix with the first: the reader starts over with them.
     func testAnotherPictureIsNotMixedIn() {
         let first = TestPhoto(4), other = TestPhoto(4, payload: testPayload(4).reversed())
-        XCTAssertEqual(reader.add(rgba: first.rgba, width: first.width, height: first.height), .added)
-        let outcome = reader.add(rgba: other.rgba, width: other.width, height: other.height)
+        for _ in 0..<2 { XCTAssertEqual(reader.add(rgba: first.rgba, width: first.width, height: first.height), .added) }
+        XCTAssertEqual(reader.info.count, 2)
+        XCTAssertEqual(reader.add(rgba: other.rgba, width: other.width, height: other.height), .added)
         XCTAssertEqual(reader.info.count, 1)
         XCTAssertTrue(reader.solve())
-        XCTAssertTrue(reader.payload == (outcome == .added ? testPayload(4).reversed() : testPayload(4)))
+        XCTAssertTrue(reader.payload == testPayload(4).reversed())
     }
 
     func testThreadsTakeTurns() {

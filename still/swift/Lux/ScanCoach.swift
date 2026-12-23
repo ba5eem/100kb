@@ -6,6 +6,8 @@ public enum ScanLimits {
     public static let wantedDetail = 4.0
     /// This is enough to begin with: a phone with 12 megapixels gets hardly more, and often it does. Only a try to solve can tell.
     public static let fairDetail = 3.0
+    /// And it stays enough when that try has given this share of the signal: more photos will do the rest.
+    public static let halfway = 0.5
     /// The share of the finder that a picture can fill without the hand losing it over the edge again and again.
     public static let full = 0.8
     /// Below this in all three colours a photo is blurred: a soft but readable one has 0.45, a sharp one 0.8 and more.
@@ -125,7 +127,8 @@ public struct ScanCoach: Sendable {
     /// What would have made this photo a better one.
     func judge(_ info: LuxInfo, _ view: View) -> Advice {
         let isAlmostThere = signal >= ScanLimits.almostThere && !isStuck
-        let enough = signal > 0 ? ScanLimits.wantedDetail : ScanLimits.fairDetail
+        let isHelping = signal == 0 || signal >= ScanLimits.halfway && !isStuck
+        let enough = isHelping ? ScanLimits.fairDetail : ScanLimits.wantedDetail
         if view.detail < enough, !isAlmostThere {
             return view.isEnlarged && view.fill >= ScanLimits.full ? .useWideView : .goCloser
         }

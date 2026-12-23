@@ -56,7 +56,11 @@ const told = new Map(); // what the pages have said, by its kind
 
 const phone = await findPhone();
 console.log(`${phone.name} with iOS ${phone.major}.${phone.minor}`);
-const screenshot = (name) => simctl(30, 'io', phone.udid, 'screenshot', join(shots, `${name}.png`));
+/** The first one can take longer than all the rest together, or get stuck, while a new device is still settling in. */
+async function screenshot(name) {
+  const take = () => simctl(90, 'io', phone.udid, 'screenshot', join(shots, `${name}.png`));
+  await take().catch(take);
+}
 
 const server = createServer(async (request, response) => {
   if (request.method === 'POST') {

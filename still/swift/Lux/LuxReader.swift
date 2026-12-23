@@ -117,7 +117,7 @@ public final class LuxReader: @unchecked Sendable {
         }
     }
 
-    /// Whether there are photos that `solve` has not seen yet. It pays to try those once no more will follow.
+    /// Whether a thorough try has yet to be made with the photos there are. It pays once no more will follow.
     public var hasUntriedPhotos: Bool {
         inTurn { plan.hasUntriedPhotos(count: info.count) }
     }
@@ -126,7 +126,7 @@ public final class LuxReader: @unchecked Sendable {
     /// - Parameter loops: 1 (quick) to 4 (thorough).
     public func solve(loops: Int = 3) -> Bool {
         inTurn {
-            plan.tried(count: info.count)
+            plan.tried(count: info.count, thoroughly: loops >= 4)
             isSolved = lux_solve(Int32(min(max(loops, 1), 4))) == 1
             return isSolved
         }
@@ -171,6 +171,7 @@ extension LuxReader {
 struct SolvePlan {
     /// How many photos there were at the last try.
     private var triedAt = 0
+    private var wasThorough = false
     private var count = 0
 
     mutating func added(count now: Int) {
@@ -179,16 +180,17 @@ struct SolvePlan {
         count = now
     }
 
-    mutating func tried(count now: Int) {
+    mutating func tried(count now: Int, thoroughly: Bool = false) {
         triedAt = now
+        wasThorough = thoroughly
     }
 
     func hasUntriedPhotos(count now: Int) -> Bool {
-        now > 0 && now != triedAt
+        now > 0 && (now != triedAt || !wasThorough)
     }
 
     func isTime(count now: Int, bits: Double, need: Double) -> Bool {
-        guard hasUntriedPhotos(count: now) else { return false }
+        guard now > 0, now != triedAt else { return false }
         guard triedAt > 0, now > triedAt else { return true }
         let missing = max(0, need - bits)
         return now >= min(triedAt + 4, Int((Double(triedAt) * pow(10, 0.2 * missing)).rounded(.up)))

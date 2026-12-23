@@ -105,12 +105,15 @@ final class AdviceTests: XCTestCase {
             coach.noteSignal(info)
             return coach.advice
         }
-        XCTAssertEqual(add(1, 0.6), .holdStill)
-        XCTAssertEqual(add(2, 0.6), .holdStill, "asked for once")
-        XCTAssertEqual(add(3, 0.7), .goCloser)
-        XCTAssertEqual(add(4, 0.8), .goCloser)
-        XCTAssertEqual(add(5, 0.8), .goCloser)
-        XCTAssertEqual(add(6, 0.8), .holdStill, "a few more photos will do")
+        XCTAssertEqual(add(1, 0.3), .holdStill)
+        XCTAssertEqual(add(2, 0.3), .holdStill, "asked for once")
+        XCTAssertEqual(add(3, 0.35), .goCloser)
+        XCTAssertEqual(add(4, 0.55), .goCloser)
+        XCTAssertEqual(add(5, 0.55), .goCloser)
+        XCTAssertEqual(add(6, 0.55), .holdStill, "it is on its way, more photos will do")
+        for count in 7...13 { XCTAssertEqual(add(count, 0.55), .holdStill) }
+        XCTAssertEqual(add(14, 0.55), .holdStill, "asked for once")
+        XCTAssertEqual(add(15, 0.55), .goCloser, "it does not get any better")
     }
 
     func testTheLensIsHeldWhileThePictureIsInView() {
@@ -148,6 +151,9 @@ final class AdviceTests: XCTestCase {
         plan.added(count: 1)
         XCTAssertTrue(plan.isTime(count: 1, bits: 0, need: 0))
         plan.tried(count: 1)
+        XCTAssertFalse(plan.isTime(count: 1, bits: 5, need: 6))
+        XCTAssertTrue(plan.hasUntriedPhotos(count: 1), "that was a quick try")
+        plan.tried(count: 1, thoroughly: true)
         XCTAssertFalse(plan.isTime(count: 1, bits: 5, need: 6))
         XCTAssertFalse(plan.hasUntriedPhotos(count: 1))
         // One bit is missing: 2 dB, that is 1.58 times the photos.

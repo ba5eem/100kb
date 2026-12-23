@@ -14,14 +14,15 @@ int lux_class_count(void);
 int lux_class_bytes(int cls);
 int lux_encode(int cls, const uint8_t *payload, uint8_t *rgb);  // payload: lux_class_bytes(cls) bytes; rgb: 380 x 380 x 3 bytes; 1: drawn
 
-// ---- reading: photos, screenshots or camera frames of ONE picture are added up until its content comes out
+// ---- reading: photos, screenshots or camera frames of ONE picture are added up until its content comes out. With the first good photo of
+// another picture the sum starts over: LUX_COUNT goes back to 1
 void lux_reset(void);  // forget everything that has been added
 enum {
   LUX_NOTHING = 0,  // no picture found
   LUX_SEEN = 1,     // the corner marks are there, but the rest cannot be made out: too small or too blurred
   LUX_ADDED = 2,    // added: try lux_solve
-  LUX_POOR = 3
-};  // the picture is there, but this photo does not fit or is too poor to help: not added
+  LUX_POOR = 3,     // the picture is there, but this photo is too poor to help: not added
+};
 int lux_add(const uint8_t *rgba, int width, int height, int stride);  // 8 bits per colour, stride in bytes
 
 // The same for a camera frame in planes, 4:2:0: brightness, and Cb and Cr at half the width and height. This reads better than the same

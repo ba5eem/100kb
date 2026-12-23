@@ -116,6 +116,26 @@ export function spotted({ data, width, height }, { spots = 60, radius = 4 } = {}
   return { data: out, width, height };
 }
 
+/** The same photo with a window of one colour over a part of the screen, `share` of the photo wide and high. */
+export function covered({ data, width, height }, { share, colour }) {
+  const out = Uint8ClampedArray.from(data);
+  const [w, h] = [Math.round(share * width), Math.round(share * height)];
+  const [left, top] = [Math.round(0.3 * width), Math.round(0.35 * height)];
+  for (let y = top; y < top + h; y++) for (let x = left; x < left + w; x++) out.set(colour, 4 * (y * width + x));
+  return { data: out, width, height };
+}
+
+/** The same photo with moire, the coloured waves that the grids of screen and camera make together. From the same place they are the same. */
+export function wavy({ data, width, height }, strength = 45) {
+  const out = Uint8ClampedArray.from(data);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      for (let c = 0; c < 3; c++) out[4 * (y * width + x) + c] += strength * Math.sin(1.1 * x + 0.7 * y + 2.1 * c) + strength * Math.sin(0.23 * x - 0.31 * y + c);
+    }
+  }
+  return { data: out, width, height };
+}
+
 /** The same photo somewhere in a larger one, as in a screenshot of a whole page. */
 export function within({ data, width, height }, { width: across, height: down, x, y }) {
   const out = new Uint8ClampedArray(across * down * 4).fill(255);

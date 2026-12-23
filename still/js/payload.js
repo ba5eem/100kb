@@ -1,16 +1,27 @@
-// What goes into the picture: the length of the envelope, the envelope (name, type, SHA-256, content), zeros up to the size
-// of the class. The envelope is the one of the animated code, see "Envelope" in docs/PROTOCOL.md.
+// What goes into the picture: a header, the envelope (name, type, SHA-256, content), zeros up to the size of the class. The envelope is
+// the one of the animated code, see "Envelope" in docs/PROTOCOL.md. A mask lies over all but the header, a different one for each content:
+// the reader adds up photos, and notices by the data alone that the picture has changed. Without it, two versions of a file would look
+// much the same.
 
 import { bytesEqual, readU32, sha256, toHex, utf8, writeU32 } from '../../sender/src/core/bytes.js';
 import { buildEnvelope, EnvelopeError, ENVELOPE_FIXED_LENGTH, parseEnvelope } from '../../sender/src/core/envelope.js';
-import { CLASSES, smallestClass } from './lux.js';
+import { CLASSES, randomNumbers, smallestClass } from './lux.js';
 
-const LENGTH_FIELD = 4;
-/** The largest picture holds this much, length field and envelope included. */
+/** Four bytes, big-endian: the number of the mask, then the length of the envelope in the lower 17 bits. */
+const HEADER = 4;
+const LENGTH_BITS = 17;
+const MASK_SEED = 0x5ea1ed00;
+/** The largest picture holds this much, header and envelope included. */
 export const MAX_PAYLOAD = CLASSES[0].bytes;
 /** Names and media types are cut to these lengths (bytes), so that 100 KiB always fit with both. */
 const MAX_NAME = 100;
 const MAX_MIME = 56;
+
+/** Lays mask number `mask` over `bytes`, or takes it off again. */
+function applyMask(bytes, mask) {
+  const next = randomNumbers(MASK_SEED + mask);
+  for (let i = 0; i < bytes.length; i++) bytes[i] ^= next() >>> 24;
+}
 
 /** Cuts a name to `limit` UTF-8 bytes; the ending (".pdf") stays, because it says what the file is. */
 function shorten(name, limit) {
@@ -32,12 +43,14 @@ export function packPayload({ content, name = '', mime = '', deflated = null }) 
   const { blob, compressed, sha256: digest } = buildEnvelope({
     content, deflated, name: shorten(name, MAX_NAME), mime: utf8(mime).length > MAX_MIME ? '' : mime,
   });
-  const needed = LENGTH_FIELD + blob.length;
+  const needed = HEADER + blob.length;
   const chosen = smallestClass(needed);
   if (!chosen) return { fits: false, needed, compressed, sha256: digest };
   const payload = new Uint8Array(chosen.bytes);
-  writeU32(payload, 0, blob.length);
-  payload.set(blob, LENGTH_FIELD);
+  const mask = readU32(sha256(blob), 0) >>> LENGTH_BITS;
+  writeU32(payload, 0, ((mask << LENGTH_BITS) | blob.length) >>> 0);
+  payload.set(blob, HEADER);
+  applyMask(payload.subarray(HEADER), mask);
   return { fits: true, needed, compressed, sha256: digest, classIndex: chosen.index, payload };
 }
 
@@ -48,9 +61,12 @@ export function packPayload({ content, name = '', mime = '', deflated = null }) 
  * @throws {EnvelopeError}
  */
 export function unpackPayload(payload, inflateRaw) {
-  const length = payload.length < LENGTH_FIELD ? 0 : readU32(payload, 0);
-  if (length < ENVELOPE_FIXED_LENGTH || length > payload.length - LENGTH_FIELD) throw new EnvelopeError('malformed', 'the picture holds no envelope');
-  return parseEnvelope(payload.subarray(LENGTH_FIELD, LENGTH_FIELD + length), inflateRaw);
+  const header = payload.length < HEADER ? 0 : readU32(payload, 0);
+  const length = header & ((1 << LENGTH_BITS) - 1);
+  if (length < ENVELOPE_FIXED_LENGTH || length > payload.length - HEADER) throw new EnvelopeError('malformed', 'the picture holds no envelope');
+  const blob = payload.slice(HEADER, HEADER + length);
+  applyMask(blob, header >>> LENGTH_BITS);
+  return parseEnvelope(blob, inflateRaw);
 }
 
 export { bytesEqual, EnvelopeError, sha256, toHex };

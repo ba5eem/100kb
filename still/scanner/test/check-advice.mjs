@@ -41,8 +41,9 @@ await run('advice', {
     await frame.evaluate(() => (window.scene.picture = ''));
     await frame.click('#camera');
     await says(SEARCHING);
-    check(/15 cm \(6 inches\)/.test(await detail()), `it says "${await detail()}"`);
+    check(/30 cm \(12 inches\)/.test(await detail()), `it says "${await detail()}"`);
     await says('No picture found yet');
+    check(/15 cm \(6 inches\)/.test(await frame.textContent('#tips')), `the tips are "${await frame.textContent('#tips')}"`);
     await fits('tips');
     await shot('tips');
     await frame.evaluate(() => Object.assign(window.scene, { picture: 'endless', size: 1.3 }));

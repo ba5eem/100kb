@@ -41,7 +41,8 @@ test('why the photos were not enough', () => {
   assert.match(photoProblem({ state: 'poor', scale: 5 }, { ...one, count: 0 }).title, /not sharp/);
   const { title, detail } = photoProblem({ state: 'added', scale: 5 }, one);
   assert.equal(title, 'One photo is not enough');
-  assert.match(detail, /another photo.*camera.*is kept/);
+  assert.match(detail, /more photos.*camera.*is kept/);
+  assert.match(photoProblem({ state: 'added', scale: 5 }, { photos: 5, count: 5 }).detail, /show less.*is kept/);
   assert.match(fileProblem('broken').detail, /again/);
   assert.match(fileProblem('unknown').detail, /screenshot/);
 });

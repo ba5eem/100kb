@@ -221,6 +221,9 @@ final class LuxCamera: CaptureController, @unchecked Sendable {
             if device.isExposurePointOfInterestSupported {
                 device.exposurePointOfInterest = middle
             }
+            // One step darker than the camera would choose: too much light cuts off the lightest levels for good, and the reader can do
+            // with a third of the usual light.
+            device.setExposureTargetBias(min(max(-1, device.minExposureTargetBias), device.maxExposureTargetBias))
         }
         let focus: AVCaptureDevice.FocusMode = held ? .locked : .continuousAutoFocus
         if device.isFocusModeSupported(focus) {

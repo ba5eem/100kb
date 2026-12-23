@@ -69,7 +69,9 @@ public struct ScanFigures: Equatable, Sendable {
 public final class PictureScan: @unchecked Sendable {
     /// Seconds without a picture in view after which the file that has arrived may arrive again.
     static let forgetting = 2.0
-    /// So many large enough photos in a row that do not fit those before them show another picture. The core should notice that much earlier.
+    /// After so many large enough photos in a row that could not be added, what is in view may be anything.
+    static let doubts = 4
+    /// And after so many, the photos before them are of no use: the reader starts over.
     static let strangers = 12
 
     private let reader = LuxReader.shared
@@ -80,6 +82,8 @@ public final class PictureScan: @unchecked Sendable {
     private var report = ScanReport()
 
     private var strange = 0
+    /// How many photos the reader had added after the last one.
+    private var photos = 0
     private var arrived: [UInt8]?
     private var lastInView: Double?
 
@@ -99,6 +103,7 @@ public final class PictureScan: @unchecked Sendable {
         reader.reset()
         coach = ScanCoach()
         strange = 0
+        photos = 0
     }
 
     // MARK: Camera
@@ -122,6 +127,7 @@ public final class PictureScan: @unchecked Sendable {
         lastInView = outcome == .nothing ? lastSeen : now
         if outcome == .nothing, now - lastSeen >= PictureScan.forgetting {
             arrived = nil
+            if report.isRepeat { startOver() }
             report.isRepeat = false
         }
         report.look = look
@@ -133,6 +139,7 @@ public final class PictureScan: @unchecked Sendable {
 
         let isStrange = outcome == .poor || (outcome == .seen && info.scale >= ScanLimits.wantedDetail)
         strange = isStrange ? strange + 1 : 0
+        if strange >= PictureScan.doubts { report.isRepeat = false }
         if strange >= PictureScan.strangers { startOver() }
         return report
     }
@@ -178,7 +185,7 @@ public final class PictureScan: @unchecked Sendable {
     /// Tries to get the file out of the photos so far. nil when that has no chance yet.
     /// - Parameter isLast: no more photos will follow, so everything is tried.
     public func solve(isLast: Bool = false) -> ScanReport? {
-        guard report.info.outcome == .added && reader.isTimeToSolve || isLast && reader.hasUntriedPhotos else { return nil }
+        guard !report.isRepeat, report.info.outcome == .added && reader.isTimeToSolve || isLast && reader.hasUntriedPhotos else { return nil }
         report.figures.solves += 1
         let isDone = timed(\.solving) { reader.solve(loops: isLast ? 4 : 3) }
         report.info = reader.info
@@ -190,7 +197,9 @@ public final class PictureScan: @unchecked Sendable {
         do {
             let file = try LuxPayload.unpack(payload)
             report.isRepeat = file.sha256 == arrived
-            if !report.isRepeat { report.ending = .file(file) }
+            // The picture that has already arrived stays in the reader, which then notices the next one at its first photo.
+            if report.isRepeat { return report }
+            report.ending = .file(file)
         } catch {
             report.ending = .refused(error as? TransferError ?? .envelopeMalformed)
         }
@@ -211,7 +220,10 @@ public final class PictureScan: @unchecked Sendable {
         switch info.outcome {
         case .nothing: report.figures.nothing += 1
         case .seen: report.figures.seen += 1
-        case .added: report.figures.added += 1
+        case .added:
+            report.figures.added += 1
+            if info.count <= photos { report.isRepeat = false } // the reader has started over: this is another picture
+            photos = info.count
         case .poor: report.figures.poor += 1
         }
         coach.note(info, view, at: now)

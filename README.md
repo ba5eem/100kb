@@ -39,11 +39,14 @@ The picture above works too.
 1. Open the sender page on that screen: the file `lux-sender.html`, or **Send** on <https://ba5eem.github.io/100kb/> once that is
    [switched on](#use-the-scanner-page). Choose a file, drop one on the page, or type some text.
 2. Set the screen to full brightness and the browser zoom to 100 %. Turn off night modes: they take the blue out of the picture.
-3. Start the scanner on the iPhone. Hold it straight over the picture, 15 to 20 cm (6 to 8 inches) away, so that the picture fills the
-   square. Hold still until the signal is complete.
+3. Wipe the lens of the iPhone and start the scanner. Hold the iPhone straight over the picture, about 30 cm (12 inches) away, and come
+   closer slowly, until the picture nearly fills the square or stops getting sharper. Hold still until the signal is complete.
 4. Compare the SHA-256 on both screens if you want to be sure; the scanner has already checked it.
 
 The test file has the SHA-256 `a1a6877913a6d079a573252cc2e08ef282587c0a91c83f32f124024bf9ab3816`.
+
+If the signal does not get there, tap *Test file, 32 KB* on the sender page. It needs a third of the signal, and tells whether phone and
+screen get along at all. The scanner says what else can help.
 
 ### How much fits
 
@@ -116,8 +119,8 @@ The app asks for the camera and for nothing else. It contains no networking code
   | it loses as much colour as iPhones did in videos of other colourful codes | 5.2 | 3 |
   | it loses as much colour as iPhones did in photos of such codes | 6.6 | 5 |
 
-- **A real camera can still be worse** than all of these. Then less data helps most: a picture with 34 KB needs a third of the signal. And a
-  scan that does not get there can teach the reader: *Save test pictures* in the scanner saves what the camera has seen, and
+- **A real camera can still be worse** than all of these. Then less data helps most, see above. And a scan that does not get there can
+  teach the reader: *Save test pictures* in the scanner saves what the camera has seen, and
   [`still/sim/measure.py`](still/sim/measure.py) shows how much of the picture arrived in it, and what other settings would make of it.
 
 ## Development

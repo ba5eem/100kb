@@ -16,13 +16,13 @@ import { SIDE, drawPicture } from '../../js/lux.js';
 import { packPayload, unpackPayload } from '../../js/payload.js';
 import { ADDED } from '../../js/reader.js';
 import { newReader, sha256, testBytes as noise } from '../../test/pictures.mjs';
-import { TEST_FILE_NAME, testBytes } from '../src/test-file.js';
+import { EASY_FILE_NAME, EASY_FILE_SIZE, TEST_FILE_NAME, testBytes } from '../src/test-file.js';
 
 const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
+const { chromium, devices } = require('playwright');
 const { PNG } = require('pngjs');
 
-const FIELD = 181; // red, green and blue of what surrounds the picture
+const FIELD = 255; // red, green and blue of what surrounds the picture
 const PLAIN = 'application/octet-stream';
 const args = process.argv.slice(2);
 const option = (name) => (args.includes(name) ? args.splice(args.indexOf(name), 2)[1] : null);
@@ -107,7 +107,7 @@ async function openDevice(browser, [width, height, ratio], isPhone = true) {
 }
 
 /**
- * Compares each screen pixel that the picture covers with what it has to be. With `isAlone`, all others have to be grey.
+ * Compares each screen pixel that the picture covers with what it has to be. With `isAlone`, all others have to be white.
  * `isWhole`: whether all of the picture has to be in view; null when that does not matter.
  */
 async function checkPicture(page, label, { picture = TEST_PICTURE, isAlone = false, isWhole = true, offset = [0, 0], within = page } = {}) {
@@ -123,7 +123,7 @@ async function checkPicture(page, label, { picture = TEST_PICTURE, isAlone = fal
   if (ratio >= 1) check(width <= 380.001, `${label}: it is wider than 380 pixels`);
   const x0 = Math.round(info.left * ratio + offset[0]);
   const y0 = Math.round(info.top * ratio + offset[1]);
-  const grey = [FIELD, FIELD, FIELD];
+  const white = [FIELD, FIELD, FIELD];
   const differs = (at, colours, from) => [0, 1, 2].some((c) => png.data[at + c] !== colours[from + c]);
   let seen = 0;
   let wrong = 0;
@@ -134,13 +134,13 @@ async function checkPicture(page, label, { picture = TEST_PICTURE, isAlone = fal
       if (x >= x0 && y >= y0 && x < x0 + side && y < y0 + side) {
         seen++;
         if (differs(at, picture, 4 * (Math.floor((y - y0) / k) * SIDE + Math.floor((x - x0) / k)))) wrong++;
-      } else if (isAlone && differs(at, grey, 0)) {
+      } else if (isAlone && differs(at, white, 0)) {
         others++;
       }
     }
   }
   same(wrong, 0, `${label}: wrong screen pixels`);
-  same(others, 0, `${label}: screen pixels beside the picture that are not grey`);
+  same(others, 0, `${label}: screen pixels beside the picture that are not white`);
   if (isWhole !== null) same(seen === side * side, isWhole, `${label}: whether all of the picture is in view`);
   return { png, info };
 }
@@ -404,7 +404,11 @@ async function choosing() {
     }
   }
 
-  // back to the test file, and out of the page
+  await page.click('#easy-file');
+  await shows(EASY_FILE_NAME, '32,768 bytes', 'Light');
+  await checkPicture(page, 'the easy test file', { picture: pictureOf({ content: testBytes(EASY_FILE_SIZE), name: EASY_FILE_NAME, mime: PLAIN }) });
+
+  // back to the full one, and out of the page
   await page.click('#test-file');
   await shows(TEST_FILE_NAME, '102,400 bytes', 'Full');
   await checkPicture(page, 'the test file again');
@@ -499,6 +503,8 @@ async function using() {
   const { browser, page } = await open({ prepare: withSafariLock });
   like(await page.innerText('main'), /A tap or Esc brings the page back[^]*Or drop a file/, 'the hints for keyboard and mouse');
   same(await page.isVisible('#on-mac'), false, 'the hint for a Mac, on another computer');
+  same(await page.isVisible('#on-samsung'), false, 'the hint for a phone, on a computer');
+  same(await page.isVisible('#on-television'), true, 'the hint for a television, on a computer');
   const focused = () => page.evaluate(() => {
     const element = document.activeElement;
     const drawn = element.id === 'file' ? element.nextElementSibling : element;
@@ -506,13 +512,13 @@ async function using() {
     return { id: element.id || element.tagName, ring: outlineStyle === 'solid' ? parseFloat(outlineWidth) : 0 };
   });
   const order = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     await page.keyboard.press('Tab');
     const { id, ring } = await focused();
     order.push(id);
     check(ring >= 2, `${id} has no focus ring`);
   }
-  same(order.join(' '), 'only file text-toggle test-file save SUMMARY', 'the order of the controls');
+  same(order.join(' '), 'only file text-toggle test-file easy-file save SUMMARY', 'the order of the controls');
   await page.focus('#only');
   await page.evaluate(() => window.scrollTo(0, 60));
   await page.keyboard.press('Enter');
@@ -572,6 +578,19 @@ async function using() {
   }
 }
 
+/** What only some phones need to know. */
+async function hints() {
+  const browser = await chromium.launch();
+  for (const [name, isAndroid] of [['Galaxy S9+', true], ['iPhone 13', false]]) {
+    const { defaultBrowserType, ...phone } = devices[name];
+    const page = await (await browser.newContext(phone)).newPage();
+    await load(page);
+    same(await page.isVisible('#on-samsung'), isAndroid, `the hint about the resolution, on ${name}`);
+    same(await page.isVisible('#on-television'), false, `the hint for a television, on ${name}`);
+  }
+  await browser.close();
+}
+
 /** Phones and tablets: what is on the first screen, whether it can be tapped and read, and what large text does. */
 async function phones() {
   const sizes = [
@@ -585,7 +604,7 @@ async function phones() {
     same(await page.evaluate(outside), '', `${label}: what sticks out at the side`);
     check(!/Esc|drop/.test(await page.innerText('main')), `${label}: a hint that is for keyboard or mouse`);
     check((await box('picture')).bottom <= height, `${label}: the picture ends below the first screen`);
-    check((await box('field')).bottom >= height - 0.5, `${label}: the grey ends within the first screen`);
+    check((await box('field')).bottom >= height - 0.5, `${label}: the white ends within the first screen`);
     if (height > width) {
       check((await box('only')).bottom <= height, `${label}: "Picture only" is below the first screen`);
       like(await page.textContent('#note'), width < 380 ? /^This screen is too narrow/ : /^$/, `${label}: the note`);
@@ -780,7 +799,7 @@ async function shots() {
 }
 
 const sections = {
-  drawing, zooming, screens, framed, colours, choosing, saving, using, phones, windows, oldBrowsers, screenshots, shots,
+  drawing, zooming, screens, framed, colours, choosing, saving, using, hints, phones, windows, oldBrowsers, screenshots, shots,
 };
 for (const name of args) if (!sections[name]) throw new Error(`there is no section ${name}, only ${Object.keys(sections).join(', ')}`);
 try {

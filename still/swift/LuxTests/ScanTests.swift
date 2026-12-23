@@ -28,6 +28,11 @@ final class ScanTests: XCTestCase {
         }
     }
 
+    /// Adds a photo as a camera frame, and does not try to get the file out.
+    private func look(_ photo: TestPhoto, _ scan: PictureScan, at now: Double) -> ScanReport {
+        reader.queue.sync { photo.withPlanes(.nv12, bt601: true) { scan.add($0, at: now) } }
+    }
+
     private func picture(of content: [UInt8], damage: ((inout [UInt8]) -> Void)? = nil) -> [UInt8] {
         var payload = packed(Envelope.build(content: content, name: "a b.bin", mediaType: "application/x-test"), classIndex: 5)
         damage?(&payload)
@@ -72,6 +77,36 @@ final class ScanTests: XCTestCase {
         XCTAssertEqual(file(film(photo, scan, at: 23))?.content, content)
     }
 
+    /// While the file that has arrived is still in view, there is nothing to say but that. It must not be said about another picture.
+    func testThePictureAfterOneThatHasArrivedIsNotTakenForIt() {
+        let photo = TestPhoto(5, payload: picture(of: content)), next = TestPhoto(5, payload: picture(of: testBytes(3000, seed: 8)))
+        var covered = next
+        covered.cover(0.8)
+        let scan = PictureScan()
+        func showTheFirstOneAgain(at now: Double) {
+            reader.queue.sync { scan.begin(after: SHA256.hash(content)) }
+            for step in 0..<3 {
+                XCTAssertTrue(film(photo, scan, at: now + 0.1 * Double(step)).isRepeat)
+                XCTAssertNil(film(photo, scan, at: now + 0.1 * Double(step)).ending)
+            }
+        }
+        // Noticed at the first photo, before anything has come out of it.
+        showTheFirstOneAgain(at: 0)
+        let other = look(next, scan, at: 1)
+        XCTAssertEqual(other.info.outcome, .added)
+        XCTAssertFalse(other.isRepeat)
+        XCTAssertEqual(other.info.count, 1)
+
+        // And when nothing can be added, because the picture is hardly to be seen.
+        showTheFirstOneAgain(at: 10)
+        let reports = (0..<4).map { look(covered, scan, at: 11 + 0.1 * Double($0)) }
+        for report in reports { XCTAssertTrue([.seen, .poor].contains(report.info.outcome), "\(report.info.outcome)") }
+        XCTAssertEqual(reports.map(\.isRepeat), [true, true, true, false])
+        XCTAssertNotEqual(reports[3].advice, .holdStill)
+        // The first one comes back.
+        XCTAssertTrue(film(photo, scan, at: 12).isRepeat)
+    }
+
     func testContentThatIsNotRightIsRefusedAndTheScanGoesOn() {
         let scan = PictureScan()
         func refusal(_ report: ScanReport) -> TransferError? {
@@ -80,9 +115,10 @@ final class ScanTests: XCTestCase {
         }
         let damaged = picture(of: content) { $0[500] ^= 1 }
         XCTAssertEqual(refusal(film(TestPhoto(5, payload: damaged), scan, at: 0)), .contentChecksumMismatch)
-        let newer = picture(of: content) { $0[4] = 9 }
+        let newer = picture(of: content) { $0[4] ^= Envelope.version ^ 9 }
         XCTAssertEqual(refusal(film(TestPhoto(5, payload: newer), scan, at: 1)), .envelopeVersionUnsupported(9))
-        XCTAssertEqual(refusal(film(TestPhoto(5, payload: testPayload(5)), scan, at: 2)), .envelopeMalformed)
+        let short = [0, 0, 0, 39] + [UInt8](repeating: 0, count: classSizes[5] - 4)
+        XCTAssertEqual(refusal(film(TestPhoto(5, payload: short), scan, at: 2)), .envelopeMalformed)
         XCTAssertEqual(file(film(TestPhoto(5, payload: picture(of: content)), scan, at: 3))?.content, content)
     }
 

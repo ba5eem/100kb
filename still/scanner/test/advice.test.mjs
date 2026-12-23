@@ -3,10 +3,11 @@ import { test } from 'node:test';
 import { Advisor, LIMITS, distance } from '../src/advice.js';
 
 const GOOD = { red: 0.8, green: 0.9, blue: 0.8 };
-const WHITE = { red: 0.4, green: 0.41, blue: 0.4 };
-const ORANGE = { red: 0.4, green: 0.3, blue: 0.18 };
+const WHITE = { red: 0.24, green: 0.25, blue: 0.24 };
+const ORANGE = { red: 0.24, green: 0.18, blue: 0.11 };
 const view = (changes = {}) => ({
-  isPaused: false, isStarting: false, hasFailed: false, missingFor: 0, scale: 5, sharpness: GOOD, light: WHITE, refused: 0, count: 2, sinceRise: 0, nearest: 0.15, zoom: 2, ...changes,
+  isPaused: false, isStarting: false, hasFailed: false, missingFor: 0, scale: 5, sharpness: GOOD, light: WHITE, refused: 0, count: 2, signal: 0.9, sinceRise: 0, classIndex: 0,
+  nearest: 0.15, zoom: 2, ...changes,
 });
 const kind = (changes) => new Advisor().advise(view(changes), 0).kind;
 
@@ -29,7 +30,7 @@ test('one advice for each situation', () => {
   assert.equal(kind({ sharpness: { red: 0.7, green: 0.8, blue: 0.2 } }), 'night');
   assert.equal(kind({ light: ORANGE }), 'night');
   assert.equal(kind({ light: ORANGE, sharpness: null, refused: 12 }), 'night', 'that may be why they are refused');
-  assert.equal(kind({ light: { red: 0.4, green: 0.36, blue: 0.3 } }), 'reading', 'some screens are a little warm');
+  assert.equal(kind({ light: { red: 0.24, green: 0.21, blue: 0.18 } }), 'reading', 'some screens are a little warm');
   assert.equal(kind({ light: null }), 'reading');
   assert.equal(kind({ sharpness: null }), 'reading', 'unknown is not blurred');
   assert.equal(kind({}), 'reading');
@@ -43,12 +44,25 @@ test('photos that are refused may show another picture, but only when there are 
   assert.match(tips(3), /^If this is another picture, tap Stop, then Start over\.$/m);
 });
 
-test('when the signal does not rise any more, the advice fits what is wrong', () => {
-  const advice = (changes) => new Advisor().advise(view({ sinceRise: 12, ...changes }), 0).title;
-  assert.equal(advice({ sharpness: { red: 0.4, green: 0.5, blue: 0.4 } }), 'Move back a little');
-  assert.equal(advice({ scale: 4.5 }), 'Move a little closer');
-  assert.equal(advice({ scale: 7 }), 'Change the light');
-  assert.equal(advice({ scale: 4.5, sharpness: null }), 'Move a little closer');
+test('when the signal does not rise any more, the tips fit what is wrong', () => {
+  const tips = (changes) => new Advisor().advise(view({ sinceRise: 12, ...changes }), 0).tips.map((tip) => /^(Too much light|Move back|Move closer|Turn|Use a larger screen|Or show less)/.exec(tip)?.[0]);
+  assert.deepEqual(tips({ scale: 7 }), ['Turn', 'Or show less']);
+  assert.deepEqual(tips({ scale: 5.5 }), ['Move closer', 'Turn', 'Or show less']);
+  assert.deepEqual(tips({ scale: 4.5 }), ['Move closer', 'Turn', 'Use a larger screen', 'Or show less']);
+  assert.deepEqual(tips({ scale: 4.5, sharpness: null }), ['Move closer', 'Turn', 'Use a larger screen', 'Or show less']);
+  assert.deepEqual(tips({ scale: 5.5, sharpness: { red: 0.4, green: 0.5, blue: 0.4 } }), ['Move back', 'Turn', 'Or show less']);
+  assert.deepEqual(tips({ scale: 7, light: { red: 0.5, green: 0.5, blue: 0.5 } }), ['Too much light', 'Or show less']);
+  assert.deepEqual(tips({ scale: 7, classIndex: 3 }), ['Turn', 'Or show less']);
+  assert.deepEqual(tips({ scale: 7, classIndex: 4 }), ['Turn'], 'it is one of the easier ones already');
+});
+
+test('coming closer beats holding still while the signal is far from complete', () => {
+  assert.equal(kind({ count: 3, signal: 0.5 }), 'slow');
+  assert.equal(kind({ count: 2, signal: 0.5 }), 'reading', 'the first photos are often taken on the way');
+  assert.equal(kind({ count: 3, signal: 0 }), 'reading', 'not known yet');
+  assert.equal(kind({ count: 3, signal: 0.8 }), 'reading', 'a few more photos will do');
+  assert.equal(kind({ count: 3, signal: 0.5, scale: 6.5 }), 'reading', 'it is close enough');
+  assert.equal(kind({ count: 12, signal: 0.5, sinceRise: 10 }), 'stuck');
 });
 
 test('how close the phone may come', () => {
@@ -83,7 +97,8 @@ test('at a limit the advice does not change back and forth', () => {
 test('the words are short, plain and calm', () => {
   const all = [
     { isPaused: true }, { isStarting: true }, { hasFailed: true }, { scale: 0, count: 0, missingFor: 1 }, { scale: 0, missingFor: 9 }, { missingFor: 2 }, { scale: 3 }, { scale: 3, zoom: 1 },
-    { refused: 3 }, { refused: 12 }, { sharpness: { red: 0.7, green: 0.8, blue: 0.2 } }, {}, { sinceRise: 12, scale: 4.5 }, { sinceRise: 12, scale: 8 }, { sinceRise: 12, sharpness: { red: 0.5, green: 0.5, blue: 0.5 } },
+    { refused: 3 }, { refused: 12 }, { sharpness: { red: 0.7, green: 0.8, blue: 0.2 } }, {}, { count: 5, signal: 0.4 }, { sinceRise: 12, scale: 4.5 }, { sinceRise: 12, scale: 8 },
+    { sinceRise: 12, scale: 4.5, nearest: 0 }, { sinceRise: 12, sharpness: { red: 0.5, green: 0.5, blue: 0.5 }, light: { red: 0.5, green: 0.5, blue: 0.5 } },
   ];
   for (const changes of all) {
     const { title, detail = '', tips = [] } = new Advisor().advise(view(changes), 0);

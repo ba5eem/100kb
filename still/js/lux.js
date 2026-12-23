@@ -15,7 +15,7 @@ const LEVELS = [null, [0, 255], [0, 149, 209, 255], [0, 88, 130, 162, 189, 213, 
 const REFERENCE_LEVELS = [0, 255, 0, 255, 0, 255, 130, 213];
 
 /** SplitMix32: the pseudo-random numbers of the format. */
-function randomNumbers(seed) {
+export function randomNumbers(seed) {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x9e3779b9) >>> 0;

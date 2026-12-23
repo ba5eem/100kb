@@ -10,8 +10,13 @@ export const LIMITS = {
   /** Camera pixels for each pixel of the picture. Below the first the person should come closer, until it is the second. */
   small: 4,
   smallNoMore: 4.4,
-  /** Coming closer still helps below this, when nothing else does. */
+  /** Coming closer still helps below this. */
   large: 6,
+  /** It helps more than holding still when the signal has not reached this share after so many photos. */
+  slow: 0.75,
+  slowAfter: 3,
+  /** Below this, even the closest look at a small screen may be too far away for a full picture. */
+  tiny: 5,
   /** Share of the fine contrast that has arrived, in the best of the three colours. Below the first the photo is blurred. */
   blurred: 0.3,
   blurredNoMore: 0.36,
@@ -25,6 +30,8 @@ export const LIMITS = {
   /** Or when less than this share of the blue contrast arrives, compared with the weaker one of red and green. */
   blueContrast: 0.45,
   blueContrastNoMore: 0.55,
+  /** Mean light of the picture in a photo, see light.js. Usual is 0.2 to 0.3. Above this, its lightest steps have run together. */
+  bright: 0.45,
   /** Photos added without a rise of the signal, or refused in a row. */
   stuckAfter: 10,
   /** Every advice stays for at least so many seconds, so that it can be read. */
@@ -61,17 +68,31 @@ const LATER = 'What has been read so far is kept.';
  * @property {{red: number, green: number, blue: number} | null} light  see lightOf() in light.js, of the last photo with the picture
  * @property {number} refused        photos in a row in which the picture was found, but which could not be used
  * @property {number} count          photos added
+ * @property {number} signal         the share of what the content takes that has got through, 0 … 1; 0: not known
  * @property {number} sinceRise      photos added since the signal last rose
+ * @property {number | undefined} classIndex  of the picture that is being read: 0 is the fullest, and each one after it holds a sixth less
  * @property {number} nearest        how close the lens can focus, in metres; 0: not known
  * @property {number} zoom           what is chosen on the finder: 1 or 2; 0: there is no choice
  */
 
+const BRIGHT_SCREEN = 'Turn the other screen to full brightness, and so that no lamp shows in it.';
+const LESS_DATA = 'Or show less there: a file of up to 32 KB is much easier to read.';
+/** Pictures of this class and those after it hold no more than that. */
+const EASY = 4;
+
 /** What a person can do about a signal that does not rise any more, the most helpful first. */
-function remedy({ scale, sharpness, nearest }) {
-  const best = sharpness && Math.max(sharpness.red, sharpness.green, sharpness.blue);
-  if (best && best < LIMITS.sharp) return { title: 'Move back a little', detail: 'The signal has stopped rising. Go back until the picture looks sharp.' };
-  if (scale < LIMITS.large) return { title: 'Move a little closer', detail: `The signal has stopped rising. Come closer, but stay at least ${distance(nearest)} away.` };
-  return { title: 'Change the light', detail: 'The signal has stopped rising. Make the other screen brighter, and avoid reflections.' };
+function remedies({ scale, sharpness, light, nearest, classIndex }) {
+  const best = sharpness ? Math.max(sharpness.red, sharpness.green, sharpness.blue) : 1;
+  const isTooBright = !!light && Math.max(light.red, light.green, light.blue) > LIMITS.bright;
+  const tips = [];
+  // The camera makes up for dark surroundings, however bright the screen is.
+  if (isTooBright) tips.push('Too much light arrives. Switch on a lamp, or let the other screen fill the view.');
+  if (best < LIMITS.sharp) tips.push('Move back a little, until the picture looks sharp.');
+  else if (scale < LIMITS.large) tips.push(`Move closer while it stays sharp, but stay at least ${distance(nearest)} away.`);
+  if (!isTooBright) tips.push(BRIGHT_SCREEN);
+  if (scale < LIMITS.tiny) tips.push('Use a larger screen for the picture, such as a tablet or a computer.');
+  if (!(classIndex >= EASY)) tips.push(LESS_DATA);
+  return tips;
 }
 
 export class Advisor {
@@ -105,7 +126,7 @@ export class Advisor {
   }
 
   #choose(view) {
-    const { isPaused, isStarting, hasFailed, missingFor, scale, sharpness, light, refused, count, sinceRise, nearest, zoom } = view;
+    const { isPaused, isStarting, hasFailed, missingFor, scale, sharpness, light, refused, count, signal, sinceRise, nearest, zoom } = view;
     if (isPaused) {
       return {
         kind: 'paused',
@@ -119,7 +140,7 @@ export class Advisor {
     if (!scale || missingFor > LIMITS.lostAfter) {
       if (count && missingFor <= LIMITS.tipsAfter) return { kind: 'lost', title: 'Point the camera at the picture again', detail: LATER };
       if (missingFor <= LIMITS.tipsAfter) {
-        return { kind: 'searching', title: 'Point the camera at the picture', detail: `Fit all four corners into the square. Stay at least ${distance(nearest)} away.` };
+        return { kind: 'searching', title: 'Point the camera at the picture', detail: 'Begin 30 cm (12 inches) away, all four corners in the square. Then come closer slowly.' };
       }
       return {
         kind: 'tips',
@@ -145,7 +166,10 @@ export class Advisor {
       if (this.#isBelow('blueContrast', blue / Math.max(Math.min(red, green), 0.01))) return NIGHT;
     }
     if (refused >= LIMITS.refused) return BLURRED;
-    if (sinceRise >= LIMITS.stuckAfter) return { kind: 'stuck', ...remedy(view) };
+    if (sinceRise >= LIMITS.stuckAfter) return { kind: 'stuck', title: 'The signal has stopped rising', tips: remedies(view) };
+    if (count >= LIMITS.slowAfter && signal > 0 && signal < LIMITS.slow && scale < LIMITS.large) {
+      return { kind: 'slow', title: 'Come closer if you can', detail: `The signal rises slowly. Closer helps while it stays sharp, down to ${distance(nearest)}.` };
+    }
     return { kind: 'reading', title: 'Hold still', detail: 'The picture is being read. Every photo adds to the signal.' };
   }
 }
@@ -156,10 +180,10 @@ const refusal = (count) => ({
   title: 'The picture cannot be read yet',
   tips: [
     ...(count ? ['If this is another picture, tap Stop, then Start over.'] : []),
-    'Hold the phone still, straight over the picture.',
+    'Wipe the lens, and hold the phone still, straight over the picture.',
     'Move back until the picture looks sharp.',
-    'Turn the other screen to full brightness.',
-    'Avoid reflections of lamps and windows.',
+    BRIGHT_SCREEN,
+    LESS_DATA,
   ],
 });
 const NIGHT = {
@@ -167,4 +191,4 @@ const NIGHT = {
   title: 'Turn off night mode',
   detail: 'Night Shift, Night Light or f.lux takes away the blue light of the other screen.',
 };
-const BLURRED = { kind: 'blurred', title: 'Hold still', detail: 'The picture is not sharp. If it stays like this, move back a little.' };
+const BLURRED = { kind: 'blurred', title: 'Hold still', detail: 'The picture is not sharp. If it stays like this, wipe the lens or move back a little.' };

@@ -1,0 +1,50 @@
+[
+  {
+    "content": {
+      "bytes": 102400,
+      "seed": 100
+    },
+    "name": "holiday.zip",
+    "mime": "application/zip",
+    "class": 0,
+    "begins": "f36d90427863d20bc99c8a8f985dfd3251b8dc281ff5ebfc",
+    "payload": "7b335f3c68e88d12c7eb00789c4baaf5aaff1ef1f8c377d37fb57d6eaba4d7a1",
+    "picture": "3f7c2cc46d4d9429ba45597d6da98131026e5549c0bf6c5f4309d2d56bf509a2"
+  },
+  {
+    "content": {
+      "bytes": 60000,
+      "seed": 60
+    },
+    "name": "mga larawan – Übersicht.tar.gz",
+    "mime": "",
+    "class": 2,
+    "begins": "5184eaa953a6b677918bc1dc4ff5a7e4a8eebf115dedb280",
+    "payload": "4785af72a1ad28fe0386c3934197dfff9a82a059ae28948a8be99faa9d64371e",
+    "picture": "999985b68820408fac2a4f115463aa3cf818c24847b9658cd3cbb524ec1aa65a"
+  },
+  {
+    "content": {
+      "bytes": 3000,
+      "seed": 7
+    },
+    "name": "a b.bin",
+    "mime": "application/x-test",
+    "class": 5,
+    "begins": "bf280bf9fc74bac6fcf476d0eed312c05d77aafcaa7854cf",
+    "payload": "119cf5d5608d2baf7130bf005aa6a55a45671db6a55c6edcda53414869076a8c",
+    "picture": "c8b2ab1c3feb4edcc9744e4f31f0ca0683df71e9bd9a986cafdb1f78d0afd111"
+  },
+  {
+    "content": {
+      "bytes": 3000,
+      "seed": 7
+    },
+    "name": "a c.bin",
+    "mime": "application/x-test",
+    "class": 5,
+    "begins": "ac1e0bf98ba53cd35ae1f9110d562696b37603163ab0f202",
+    "payload": "4f4d415309c8a2af593130463a5fac575f519636ad422c535b2f29f85c93c15e",
+    "picture": "bd0cdc97ff75faa3b49f1848abf5822980bd7b23a29626d93b047c79621e04a3"
+  }
+]

@@ -7,7 +7,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { transform } from 'esbuild';
 import { sha256 } from '../../test/pictures.mjs';
-import { TEST_FILE_NAME, testBytes } from '../src/test-file.js';
+import { packPayload } from '../../js/payload.js';
+import { CLASSES } from '../../js/lux.js';
+import { EASY_FILE_NAME, EASY_FILE_SIZE, TEST_FILE_NAME, testBytes } from '../src/test-file.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const page = read('../dist/lux-sender.html');
@@ -55,4 +57,13 @@ test('the test file is the one of the animated code: 100 KiB that cannot be comp
   assert.equal(bytes.length, 102400);
   assert.equal(sha256(bytes), 'a1a6877913a6d079a573252cc2e08ef282587c0a91c83f32f124024bf9ab3816');
   assert.equal(TEST_FILE_NAME, 'test-100KiB.bin');
+});
+
+test('the easy one is its beginning, and needs a third of the signal', () => {
+  const bytes = testBytes(EASY_FILE_SIZE);
+  assert.deepEqual(bytes, testBytes().slice(0, 32768));
+  assert.equal(EASY_FILE_NAME, 'test-32KiB.bin');
+  const { classIndex, compressed } = packPayload({ content: bytes, name: EASY_FILE_NAME, mime: 'application/octet-stream' });
+  assert.equal(compressed, false);
+  assert.ok(Math.abs(CLASSES[classIndex].bytes / CLASSES[0].bytes - 1 / 3) < 0.001);
 });

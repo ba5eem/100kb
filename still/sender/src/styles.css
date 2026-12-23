@@ -1,13 +1,14 @@
 /*__FONTS__*/
 
 :root {
-  /* The light table of the optical bench. The field is the grey that has as much light as the picture itself: a camera that measures the
-     two together exposes the picture right. So nothing in the field is coloured or bright, and the readings are on paper beside it. */
-  --field: #b5b5b5;
+  /* The light table of the optical bench. The field around the picture is as white as a screen can be: the more light a camera sees, the
+     less it brightens its photo, and only a photo that is too bright loses something, the lightest steps of the picture. That happens in
+     dark rooms, above all in front of small screens. */
+  --field: #ffffff;
   --paper: #e9ecef;
   --surface: #ffffff;
   --ink: #12161a;
-  --ink-soft: #4f5a65; /* on paper only: too pale for the field */
+  --ink-soft: #4f5a65;
   --rule: #c3c9d0;
   --signal: #c82715;
   --font-display: "B612", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
@@ -42,6 +43,7 @@ h1,
 h2,
 p,
 ol,
+ul,
 dl,
 dd {
   margin: 0;
@@ -147,12 +149,6 @@ summary:focus-visible {
 
 .visually-hidden:focus:not(:focus-visible) + .button {
   outline: none;
-}
-
-.field .button:focus-visible,
-.field .link:focus-visible {
-  outline: 3px solid var(--ink); /* red is too close to the grey */
-  outline-offset: 3px;
 }
 
 /* It gets the focus so that a screen reader goes on from there. It is no control and needs no ring. */

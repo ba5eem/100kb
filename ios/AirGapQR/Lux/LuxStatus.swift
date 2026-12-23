@@ -84,7 +84,7 @@ extension LuxStatus {
             detail = "Stay \(distance) away: any closer the camera cannot focus."
         case .sharpen:
             title = "Hold still, or move back a little"
-            detail = "The picture is not sharp yet."
+            detail = "The picture is not sharp yet. If it stays like this, wipe the lens."
         case .nightMode:
             title = "Turn off night mode on the other screen"
             detail = "Night Shift and the like take away the blue light that is needed here."
@@ -93,12 +93,19 @@ extension LuxStatus {
             detail = "Reading the picture."
         case .moreLight:
             title = "Turn the other screen's brightness up"
-            detail = "Tilt the iPhone a little if a lamp or a window is reflected in it."
+            detail = "Turn it away from lamps and windows, or show the picture on a larger screen."
+        }
+        // The fullest picture asks more of the camera than some pairs of phone and screen can give.
+        if report.isStuck, report.info.classIndex < LuxStatus.easyClass {
+            detail += " Or show less: a file of up to 32 KB is much easier to read."
         }
         isReading = report.info.outcome == .added
         offersTestPictures = report.isStuck
         count(report)
     }
+
+    /// Pictures of this class and those after it hold no more than 34 KB.
+    private static let easyClass = 4
 
     /// "at least 15 cm".
     static func distance(_ nearestFocusMM: Int) -> String {

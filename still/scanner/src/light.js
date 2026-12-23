@@ -40,8 +40,8 @@ function adderFor({ data, width, frame }, sum) {
 /**
  * @param {{data: Uint8Array, width: number, height: number, frame?: object}} photo  as Reading.add() takes it
  * @param {{x: number, y: number}[]} marks  the middles of the corner marks in it, one after the other around the picture
- * @returns {{red: number, green: number, blue: number}}  the mean light, 0 … 1. A photo that is exposed as the sender shows the picture
- *          has about 0.46 of each
+ * @returns {{red: number, green: number, blue: number}}  the mean light, 0 … 1. The picture itself has 0.46 of each, and photos of
+ *          it about 0.2 to 0.3, because cameras make a middle grey of whatever fills the frame
  */
 export function lightOf(photo, marks) {
   const { width, height } = photo;

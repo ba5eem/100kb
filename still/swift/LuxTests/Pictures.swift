@@ -21,10 +21,11 @@ func testPayload(_ classIndex: Int) -> [UInt8] {
 
 /// Content as a sender packs it.
 func packed(_ envelope: [UInt8], classIndex: Int) -> [UInt8] {
-    let length = UInt32(envelope.count)
-    let field = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: length >> UInt32($0)) }
-    let used = field + envelope
-    return used + [UInt8](repeating: 0, count: classSizes[classIndex] - used.count)
+    let mask = SHA256.hash(envelope).prefix(2).reduce(UInt32(0)) { $0 << 8 | UInt32($1) } >> 1
+    let number = mask << 17 | UInt32(envelope.count)
+    let header = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: number >> UInt32($0)) }
+    let rest = envelope + [UInt8](repeating: 0, count: classSizes[classIndex] - header.count - envelope.count)
+    return header + LuxPayload.masked(rest[...], with: mask)
 }
 
 /// Red, green and blue of each module, row by row.
@@ -81,6 +82,16 @@ struct TestPhoto {
                 let at = 4 * ((y + j * scale + k) * width + x)
                 rgba.replaceSubrange(at..<(at + row.count), with: row)
             }
+        }
+    }
+
+    /// Something in front of the picture: a grey field around the middle that takes this share of its width.
+    mutating func cover(_ share: Double) {
+        let w = Int(Double(width) * share), h = Int(Double(height) * share)
+        let row = [UInt8](repeating: 128, count: 4 * w)
+        for y in (height - h) / 2 ..< (height + h) / 2 {
+            let at = 4 * (y * width + (width - w) / 2)
+            rgba.replaceSubrange(at..<(at + row.count), with: row)
         }
     }
 

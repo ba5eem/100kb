@@ -58,6 +58,10 @@ export function contentProblem(code) {
 
 /** Pixels of the photo for each pixel of the picture: with fewer, the person has to come closer. */
 const WANTED = 4;
+/** When so many photos are not enough, more of them will hardly be. */
+const MANY = 5;
+/** The Camera app changes to a softer lens at about 15 cm, and the main lens of some iPhones needs 20. */
+const NEAREST = distance(0.2);
 
 /**
  * Why the photos did not bring the file.
@@ -86,11 +90,13 @@ export function photoProblem(last, { photos, count }) {
     };
   }
   if (last.scale < WANTED) {
-    return { title: 'The picture is too small in the photo', detail: `Go closer, so that it fills most of the photo, but not closer than ${distance(0)}. In the Camera app, tap 2× first.${kept}` };
+    return { title: 'The picture is too small in the photo', detail: `Go closer, so that it fills most of the photo, but not closer than ${NEAREST}. In the Camera app, tap 2× first.${kept}` };
   }
-  if (last.state !== 'added') return { title: 'The photo is not sharp enough', detail: `Hold the phone still, not closer than ${distance(0)}, and take it again.${kept}` };
+  if (last.state !== 'added') return { title: 'The photo is not sharp enough', detail: `Hold the phone still, not closer than ${NEAREST}, and take it again.${kept}` };
   return {
     title: count === 1 ? 'One photo is not enough' : 'These photos are not enough yet',
-    detail: `Choose another photo of the same picture, or go on with the camera.${kept}`,
+    detail: count < MANY
+      ? `Choose more photos of the same picture, or go on with the camera.${kept}`
+      : `Go on with the camera, or show less on the other screen: a file of up to 32 KB is much easier to read.${kept}`,
   };
 }

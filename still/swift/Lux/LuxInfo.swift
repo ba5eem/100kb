@@ -8,7 +8,7 @@ public enum PhotoOutcome: Int, Sendable {
     case seen = 1
     /// Added to the photos before it.
     case added = 2
-    /// The picture is there, but this photo does not fit the ones before it, or is too poor to help. It was not added.
+    /// The picture is there, but this photo is too poor to help. It was not added.
     case poor = 3
 }
 

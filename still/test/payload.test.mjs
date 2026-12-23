@@ -1,14 +1,63 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { inflateRaw } from '../../sender/src/core/inflate.js';
-import { CLASSES, smallestClass } from '../js/lux.js';
+import { CLASSES, drawPicture, smallestClass } from '../js/lux.js';
 import { MAX_PAYLOAD, packPayload, unpackPayload } from '../js/payload.js';
+import { sha256 } from './pictures.mjs';
+
+const VECTORS = new URL('./payload.json', import.meta.url);
 
 const noise = (length, seed = 1) => {
   let x = seed;
   return Uint8Array.from({ length }, () => (x = (Math.imul(x, 1664525) + 1013904223) >>> 0) >>> 24);
 };
+
+/** How much two pictures have in common, 0 … 1. */
+const alike = (a, b) => {
+  let [same, all] = [0, 0];
+  for (let i = 0; i < a.length; i++) {
+    if (i % 4 === 3) continue;
+    all++;
+    if (a[i] === b[i]) same++;
+  }
+  return same / all;
+};
+
+test('content is packed as agreed', () => {
+  const contents = [
+    { content: { bytes: 102400, seed: 100 }, name: 'holiday.zip', mime: 'application/zip' },
+    { content: { bytes: 60000, seed: 60 }, name: 'mga larawan – Übersicht.tar.gz', mime: '' },
+    { content: { bytes: 3000, seed: 7 }, name: 'a b.bin', mime: 'application/x-test' },
+    { content: { bytes: 3000, seed: 7 }, name: 'a c.bin', mime: 'application/x-test' },
+  ];
+  const now = contents.map(({ content, name, mime }) => {
+    const { classIndex, payload } = packPayload({ content: noise(content.bytes, content.seed), name, mime });
+    const picture = drawPicture(classIndex, payload).filter((_, i) => i % 4 !== 3);
+    return { content, name, mime, class: classIndex, begins: Buffer.from(payload.subarray(0, 24)).toString('hex'), payload: sha256(payload), picture: sha256(picture) };
+  });
+  if (process.env.WRITE_VECTORS || !existsSync(VECTORS)) writeFileSync(VECTORS, `${JSON.stringify(now, null, 2)}\n`);
+  assert.deepEqual(now, JSON.parse(readFileSync(VECTORS, 'utf8')));
+});
+
+test('two versions of a file, or two names for it, give pictures that have nothing in common', () => {
+  const draw = (content, name) => {
+    const { classIndex, payload } = packPayload({ content, name });
+    return drawPicture(classIndex, payload);
+  };
+  for (const size of [100000, 60000, 3000]) {
+    const file = noise(size, size);
+    const newer = file.slice();
+    newer[size >> 1] ^= 1;
+    const first = draw(file, 'list.csv');
+    // What two pictures of the same class share anyway: corner marks and reference modules, and equal levels by chance.
+    const byChance = alike(first, draw(noise(size, 5), 'other.bin'));
+    for (const [what, second] of [['newer', draw(newer, 'list.csv')], ['renamed', draw(file, 'list 2.csv')]]) {
+      assert.ok(Math.abs(alike(first, second) - byChance) < 0.01, `${size} bytes, ${what}: ${alike(first, second)}, by chance ${byChance}`);
+    }
+  }
+});
 
 test('100 KiB that cannot be compressed fit with a long name and a type', () => {
   const content = noise(102400);

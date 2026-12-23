@@ -5,7 +5,7 @@
 export const NOTHING = 0; // no picture found
 export const SEEN = 1; // the corner marks are there, but the rest is too small or too blurred
 export const ADDED = 2; // added: try solve()
-export const POOR = 3; // the picture is there, but this photo does not fit what was added before, or is too poor to help
+export const POOR = 3; // the picture is there, but this photo is too poor to help
 
 const BT601 = 1;
 const LIMITED = 2;
@@ -18,7 +18,8 @@ export class StillReader {
     return new StillReader(instance.exports);
   }
 
-  #solvedAt = 0; // how many photos there were at the last solve()
+  #count = 0; // how many photos had been added after the last one
+  #solvedAt = 0; // how many there were at the last solve(), 0 when this picture has not been tried yet
 
   constructor(core) {
     this.core = core;
@@ -29,7 +30,16 @@ export class StillReader {
   /** Forgets everything that has been added. */
   reset() {
     this.core.lux_reset();
-    this.#solvedAt = 0;
+    this.#count = this.#solvedAt = 0;
+  }
+
+  #counted(state) {
+    if (state === ADDED) {
+      const { count } = this.info;
+      if (count <= this.#count) this.#solvedAt = 0; // another picture: the reader has started over
+      this.#count = count;
+    }
+    return state;
   }
 
   /**
@@ -51,7 +61,7 @@ export class StillReader {
 
   /** Adds a photo or screenshot: 8-bit RGBA. */
   addRgba(data, width, height, stride = width * 4) {
-    return this.core.lux_add(this.#place(data), width, height, stride);
+    return this.#counted(this.core.lux_add(this.#place(data), width, height, stride));
   }
 
   /**
@@ -64,11 +74,11 @@ export class StillReader {
     const at = this.#place(data);
     const [y, cb, cr] = layout;
     const inTurns = format === 'NV12';
-    return this.core.lux_add_planes(
+    return this.#counted(this.core.lux_add_planes(
       at + y.offset, width, height, y.stride,
       at + cb.offset, inTurns ? at + cb.offset + 1 : at + cr.offset, cb.stride, inTurns ? 2 : 1,
       (bt601 ? BT601 : 0) | (limited ? LIMITED : 0),
-    );
+    ));
   }
 
   /**
@@ -77,7 +87,6 @@ export class StillReader {
    */
   get isTimeToSolve() {
     const { count, bits, need } = this.info;
-    if (count < this.#solvedAt) this.#solvedAt = 0; // the reader has begun a new picture
     if (!count || count === this.#solvedAt) return false;
     if (!this.#solvedAt) return true;
     const missing = Math.max(0, need - bits);
@@ -99,7 +108,7 @@ export class StillReader {
    * sharpness: for red, green and blue, how much of the fine contrast has arrived, 0 … 1. Low in all three: out of focus or shaken.
    *            Low in blue only: a night mode takes the blue light out of the screen
    * corners: the middles of the four corner marks in the last photo, clockwise from its upper left, in pixels of the photo
-   * count: photos added. It goes back to 1 when another picture has come into view: the reader starts over by itself
+   * count: photos added. It goes back to 1 as soon as another picture has come into view: the reader starts over by itself
    * bits, need: bits per module that got through at the last solve(), and how many the content takes. bits / need is the progress
    * match: 0 … 1, how well the last photo fits
    */

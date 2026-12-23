@@ -49,8 +49,9 @@ A sender compresses the content with raw DEFLATE when that makes it shorter.
    modules in odd rows alone would teach the reader the wrong thing about the even ones.
 4. **Data modules**, all others: 137,823, numbered row by row.
 
-What is around the picture on the screen is not part of the format. Best is a plain grey with about the picture's own average light, sRGB 181, 181, 181:
-then the camera, which sets its brightness by the whole view and often region by region, has nothing to correct.
+What is around the picture on the screen is not part of the format. Best is plain white, and much of it. A camera sets its exposure by the whole view,
+so a bright surrounding makes for a darker photo, and that is safe: a quarter of the usual light costs the reader next to nothing, while twice as much
+costs it 1 to 2 bits per module, because the lightest steps run together. This is what happens in a dark room with a dark page.
 
 ### Levels
 
