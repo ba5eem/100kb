@@ -4,6 +4,7 @@
 //
 //   - live from the camera, with the default codes and with the densest, and save it unchanged;
 //   - from a recording, also when the first one was cut short;
+//   - from an iPhone's recording of its own screen, on which the sender page plays;
 //   - without taking the file that has just arrived for a new one;
 //   - and it says what is wrong when there is no code, no camera, no permission or no WebAssembly.
 //
@@ -17,12 +18,12 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { capturePage } from './capture-page.mjs';
 
 const require = createRequire(import.meta.url);
@@ -59,6 +60,12 @@ const films = {
   text: { file: join(work, 'note ключ.txt'), page: { version: 25, rate: 12, count: 40 }, camera: { 'px-per-module': 4.8, frames: 75 } },
 };
 
+async function command(program, ...args) {
+  const code = await new Promise((resolve, reject) => spawn(program, args, { stdio: 'inherit' }).on('error', reject).on('close', resolve));
+  if (code !== 0) throw new Error(`${program} failed: ${args.join(' ')}`);
+}
+
+/** Films a transfer, or takes the film that is there already. Resolves with its path. */
 async function shoot(name) {
   const { file = null, page, camera } = films[name];
   const film = join(work, `${name}.mjpeg`);
@@ -66,9 +73,7 @@ async function shoot(name) {
   const dir = join(work, name);
   await capturePage({ out: dir, file, ...page });
   const options = { sensor: '1920x1080', aim: 25, fps: 30, 'late-ms': 40, seed: 11, film: `${film}.part`, ...camera };
-  const args = [join(root, 'tools', 'sim', 'camera.py'), dir, '--no-read', ...Object.entries(options).flatMap(([key, value]) => [`--${key}`, String(value)])];
-  const code = await new Promise((resolve, reject) => spawn(python, args, { stdio: 'inherit' }).on('error', reject).on('close', resolve));
-  if (code !== 0) throw new Error(`camera.py failed on ${name}`);
+  await command(python, join(root, 'tools', 'sim', 'camera.py'), dir, '--no-read', ...Object.entries(options).flatMap(([key, value]) => [`--${key}`, String(value)]));
   renameSync(`${film}.part`, film);
   rmSync(dir, { recursive: true, force: true });
   return film;
@@ -153,51 +158,49 @@ async function run(name, { film, before, steps }) {
   if (problems.length) failures++;
 }
 
-/** Chooses a video in `window.clips` as a person chooses a recording: iOS hands the page a file in the same way. */
-const choose = (page, clip) =>
-  page.evaluate((name) => {
-    const transfer = new DataTransfer();
-    transfer.items.add(new File([window.clips[name]], `${name}.webm`, { type: 'video/webm' }));
-    const input = document.getElementById('recording');
-    input.files = transfer.files;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  }, clip);
+/** The small ffmpeg that Playwright installs along with Chromium. It reads JPEG pictures and writes VP8. */
+function findFfmpeg() {
+  for (let dir = dirname(chromium.executablePath()); dir !== dirname(dir); dir = dirname(dir)) {
+    const folder = readdirSync(dir).find((name) => /^ffmpeg-\d+$/.test(name));
+    if (folder) return join(dir, folder, readdirSync(join(dir, folder)).find((name) => name.startsWith('ffmpeg-')));
+  }
+  throw new Error('Playwright has come without its ffmpeg: npx playwright install ffmpeg');
+}
 
-/** Films with the browser's camera, or a canvas, and keeps the video in `window.clips`. */
-const record = (page, clips) =>
-  page.evaluate(async (wanted) => {
-    window.clips = {};
-    await Promise.all(
-      Object.entries(wanted).map(async ([name, { seconds, cutAfter, width, height }]) => {
-        let stream;
-        let timer;
-        if (width) {
-          const canvas = Object.assign(document.createElement('canvas'), { width, height });
-          const context = canvas.getContext('2d');
-          let shade = 0;
-          timer = setInterval(() => {
-            context.fillStyle = `hsl(${(shade += 7)} 60% 50%)`;
-            context.fillRect(0, 0, width, height);
-          }, 40);
-          stream = canvas.captureStream();
-        } else {
-          stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1920, height: 1080, frameRate: 30 } });
-        }
-        const parts = [];
-        const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8', videoBitsPerSecond: 16e6 });
-        recorder.ondataavailable = ({ data }) => parts.push(data);
-        const over = new Promise((resolve) => (recorder.onstop = resolve));
-        recorder.start(250);
-        await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-        recorder.stop();
-        await over;
-        clearInterval(timer);
-        for (const track of stream.getTracks()) track.stop();
-        window.clips[name] = new Blob(parts);
-        if (cutAfter) window.clips[`${name}-cut-short`] = new Blob(parts.slice(0, cutAfter * 4));
-      }),
-    );
-  }, clips);
+/** Makes a video file out of a film, at about the data rate of the Camera app. Resolves with its path. */
+async function recordingOf(film, name, { rate = 30, pictures = 9999, change = [] } = {}) {
+  const out = join(work, `${name}.webm`);
+  const input = ['-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(rate), '-i', film, '-frames:v', String(pictures)];
+  const output = ['-c:v', 'vp8', '-b:v', '12M', '-deadline', 'realtime', '-cpu-used', '8', out];
+  await command(findFfmpeg(), '-loglevel', 'error', '-y', ...input, ...change, ...output);
+  return out;
+}
+
+/**
+ * What the screen recorder of an iPhone makes of the sender page. It writes a picture when something on the screen
+ * changes, so every code is there only once.
+ */
+async function screenRecording(codes) {
+  const film = join(work, 'screen.mjpeg');
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 });
+    await page.goto(pathToFileURL(join(root, 'sender', 'dist', 'agqr-sender.html')).href);
+    await page.evaluate(async () => {
+      await window.agqrSender.ready;
+      window.agqrSender.pause();
+    });
+    const pictures = [];
+    for (let seq = 0; seq < codes; seq++) {
+      await page.evaluate((code) => window.agqrSender.show(code), seq);
+      pictures.push(await page.screenshot({ type: 'jpeg', quality: 92 }));
+    }
+    writeFileSync(film, Buffer.concat(pictures));
+  } finally {
+    await browser.close();
+  }
+  return recordingOf(film, 'screen', { rate: 12 });
+}
 
 // ---------- what a person does ----------
 
@@ -232,24 +235,40 @@ async function dense({ page, receives }) {
 }
 
 async function recordings({ page, check, says, detail, receives, shot, report }) {
-  await record(page, { film: { seconds: 6, cutAfter: 1.5 }, nothing: { seconds: 1, width: 1080, height: 1080 }, small: { seconds: 1, width: 480, height: 360 } });
-  await choose(page, 'nothing');
+  const film = await shoot('dense');
+  const [whole, cutShort, small, nothing] = await Promise.all([
+    recordingOf(film, 'whole'),
+    recordingOf(film, 'cut-short', { pictures: 45 }), // a second and a half
+    recordingOf(film, 'small', { pictures: 30, change: ['-vf', 'scale=480:-2'] }), // as Take Video in the file chooser makes them
+    recordingOf(film, 'nothing', { pictures: 30, change: ['-vf', 'crop=600:1080:0:0,scale=1080:-2'] }), // the table beside the screen
+  ]);
+  const choose = (file) => page.setInputFiles('#recording', file);
+  await choose(nothing);
   await says('No code was found in the recording', 10);
-  await choose(page, 'small');
+  await choose(small);
   await says('This recording is too small', 10);
-  await choose(page, 'film-cut-short');
+  await choose(cutShort);
   await says('The recording ended too early', 15);
   check(/^\d+ pieces are missing/.test(await detail()), `it says "${await detail()}"`);
   await shot('cut-short');
   const { rank, blockCount } = (await report()).progress;
   check(rank > 0 && rank < blockCount, `${rank} of ${blockCount} pieces after a second and a half`);
-  await choose(page, 'film');
-  await receives(sample, 'sample-100KiB.bin', 25);
+  await choose(whole);
+  if (!(await receives(sample, 'sample-100KiB.bin', 25))) return '';
   // the same recording again is a wish, not an accident
   await page.click('#again');
-  await choose(page, 'film');
+  await choose(whole);
   await receives(sample, 'sample-100KiB.bin', 25);
   return `${rank} of ${blockCount} pieces from the first second and a half, the rest from the next one`;
+}
+
+async function screen({ page, receives, report }) {
+  const recording = await screenRecording(90);
+  const chosen = Date.now();
+  await page.setInputFiles('#recording', recording);
+  if (!(await receives(sample, 'sample-100KiB.bin', 40))) return '';
+  const { width, height, seconds } = (await report()).recording;
+  return `${width} × ${height}, ${seconds} s long, read in ${((Date.now() - chosen) / 1000).toFixed(1)} s`;
 }
 
 async function text({ page, check, receives, shot }) {
@@ -322,6 +341,7 @@ const groups = [
     lockdown: { before: withLockdown, steps: lockdown },
   },
   { recordings: { film: 'dense', steps: recordings } },
+  { screen: { steps: screen } },
 ];
 const names = groups.flatMap((group) => Object.keys(group));
 const unknown = (only || []).filter((name) => !names.includes(name));
