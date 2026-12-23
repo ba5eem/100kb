@@ -6,6 +6,7 @@
 // Needs the built page.
 
 import { drawPicture } from '../../js/lux.js';
+import { packPayload } from '../../js/payload.js';
 import { photo, testPayload } from '../../test/pictures.mjs';
 import { finished, pause, pngFile, run } from './browser.mjs';
 import { pictureOf, withPhone } from './phone.mjs';
@@ -154,12 +155,19 @@ await run('no-file', {
 
 await run('app', {
   context: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' },
-  async steps({ frame, title, detail, check, shot, says }) {
+  async steps({ frame, title, detail, check, shot, says, choose, receives }) {
     check(/photo/.test(await title()) && /Safari/.test(await detail()), `it says "${await title()}": "${await detail()}"`);
     check(await frame.evaluate(() => document.getElementById('photos-label').classList.contains('primary')), 'the photo is not what it offers first');
     await shot('start');
     await frame.click('#camera');
     await says('The camera is not available here');
+    const { classIndex, payload } = packPayload({ content: NOTE, name: 'note ключ.txt', mime: 'text/plain' });
+    await choose(pngFile('note', photo(classIndex, { payload, scale: 2, margin: 200 })));
+    await receives(NOTE, 'note ключ.txt');
+    await frame.click('#again');
+    await frame.click('#again');
+    await says('Scan the next picture');
+    check(/choose a photo/.test(await detail()) && !/camera/.test(await detail()), `for the next picture it says "${await detail()}"`);
   },
 });
 

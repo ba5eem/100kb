@@ -12,6 +12,7 @@ export const LIMITS = {
   smallNoMore: 4.4,
   /** Coming closer still helps below this, as far as the lens stays sharp. */
   large: 6,
+  largeNoMore: 6.2,
   /** Whoever has not come close enough after so many seconds cannot. */
   asCloseAsItGets: 6,
   /** Another distance helps more than holding still when the signal has not reached this share after so many photos. */
@@ -25,6 +26,7 @@ export const LIMITS = {
   faint: 0.4,
   /** Below this, even the closest look at a small screen may be too far away for a full picture. */
   tiny: 5,
+  tinyNoMore: 5.2,
   /**
    * Share of the fine contrast that has arrived, in the best of the three colours. Below the first the photo is blurred for certain. Above
    * it nobody can tell: a picture that is small loses its contrast too.
@@ -93,18 +95,22 @@ const STEADY = 'Wipe the lens, and hold the phone still, straight over the pictu
 const BRIGHT_SCREEN = 'Turn the other screen to full brightness, and so that no lamp shows in it.';
 const LESS_DATA = 'Or show less there: a file of up to 32 KB is much easier to read.';
 /** Pictures of this class and those after it hold no more than that. */
-const EASY = 4;
+export const EASY = 4;
 
-/** What a person can do about a signal that does not rise any more, or too slowly, the most helpful first. */
-function remedies({ scale, signal, light, classIndex }) {
+/**
+ * What a person can do about a signal that does not rise any more, or too slowly, the most helpful first.
+ * @param {View} view
+ * @param {{large: boolean, tiny: boolean}} isBelow  these limits
+ */
+function remedies({ signal, light, classIndex }, isBelow) {
   const isTooBright = !!light && Math.max(light.red, light.green, light.blue) > LIMITS.bright;
   const tips = [];
   // The camera makes up for dark surroundings, however bright the screen is.
   if (isTooBright) tips.push('Too much light arrives. Switch on a lamp, or let the other screen fill the view.');
-  if (scale < LIMITS.large) tips.push(BEST_DISTANCE);
+  if (isBelow.large) tips.push(BEST_DISTANCE);
   if (signal < LIMITS.faint) tips.push(STEADY);
   if (!isTooBright) tips.push(BRIGHT_SCREEN);
-  if (scale < LIMITS.tiny) tips.push('Use a larger screen for the picture, such as a tablet or a computer.');
+  if (isBelow.tiny) tips.push('Use a larger screen for the picture, such as a tablet or a computer.');
   if (!(classIndex >= EASY)) tips.push(LESS_DATA);
   return tips;
 }
@@ -112,7 +118,7 @@ function remedies({ scale, signal, light, classIndex }) {
 export class Advisor {
   #shown = null;
   #since = 0;
-  #is = { small: false, blurred: false, blueLight: false, blueContrast: false };
+  #is = { small: false, large: false, tiny: false, blurred: false, blueLight: false, blueContrast: false };
 
   /**
    * @param {View} view
@@ -159,7 +165,7 @@ export class Advisor {
       }
       return {
         kind: 'tips',
-        title: 'No picture found yet',
+        title: count ? 'The picture is not found any more' : 'No picture found yet',
         tips: [
           'Fit all four corners into the square.',
           `Stay at least ${distance(nearest)} away.`,
@@ -187,10 +193,11 @@ export class Advisor {
       if (this.#isBelow('blueContrast', blue / Math.max(Math.min(red, green), 0.01))) return NIGHT;
     }
     if (refused >= LIMITS.refused) return BLURRED;
-    if (sinceRise >= LIMITS.stuckAfter) return { kind: 'stuck', title: 'The signal has stopped rising', tips: remedies(view) };
+    const isBelow = { large: this.#isBelow('large', scale), tiny: this.#isBelow('tiny', scale) };
+    if (sinceRise >= LIMITS.stuckAfter) return { kind: 'stuck', title: 'The signal has stopped rising', tips: remedies(view, isBelow) };
     const isSlow = signal > 0 && LIMITS.slow.some(({ after, share }) => count >= after && signal < share);
-    if (isSlow && count >= LIMITS.slowForLong) return { kind: 'stuck', title: 'The signal rises slowly', tips: remedies(view) };
-    if (isSlow && scale < LIMITS.large) return { kind: 'distance', title: 'Find the best distance', detail: BEST_DISTANCE };
+    if (isSlow && count >= LIMITS.slowForLong) return { kind: 'stuck', title: 'The signal rises slowly', tips: remedies(view, isBelow) };
+    if (isSlow && isBelow.large) return { kind: 'distance', title: 'Find the best distance', detail: BEST_DISTANCE };
     return { kind: 'reading', title: 'Hold still', detail: 'The picture is being read. Every photo adds to the signal.' };
   }
 }

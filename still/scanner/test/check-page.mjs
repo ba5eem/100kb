@@ -144,11 +144,14 @@ await run('frame', {
     check((await frame.evaluate(() => self.origin)) === 'null', 'the frame has an address');
     await frame.click('#camera');
     await receives(NOTE, 'note ключ.txt');
+    const facts = () => frame.textContent('#r-facts');
+    check(/ B · text\/plain · \d+ photos?/.test((await facts()).replaceAll('\u00a0', ' ')), `about the file it says ${await facts()}`);
     await frame.click('#again');
     await frame.click('#again');
-    const { classIndex, payload } = packPayload({ content: NOTE, name: 'photo.txt', mime: 'text/plain' });
+    const { classIndex, payload } = packPayload({ content: NOTE, name: 'photo.txt', mime: 'application/octet-stream' });
     await choose(pngFile('photo', photo(classIndex, { payload, scale: 2, margin: 200 })));
     await receives(NOTE, 'photo.txt');
+    check(/ B · 1 photo/.test((await facts()).replaceAll('\u00a0', ' ')), `about a file of no known type it says ${await facts()}`);
   },
 });
 

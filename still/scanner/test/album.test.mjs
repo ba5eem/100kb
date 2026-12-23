@@ -38,14 +38,14 @@ test('a saved scan can be read again by still/sim/read-shots.mjs', () => {
     const { data, frame } = planes(photo(classIndex, { payload, scale, margin }), { format, bt601: true });
     return { data: data.buffer, frame, marks: square(margin + 9 * scale, margin + 9 * scale, 362 * scale), origin: { x: 1000 * i, y: 40 }, facts: { state: 'added', scale } };
   });
-  const { name, bytes } = testPictures(shots, { page: 'test' }, new Date(2026, 11, 23, 9, 5));
+  const { name, bytes } = testPictures(shots, { page: 'test' }, { now: new Date(2026, 11, 23, 9, 5) });
   assert.equal(name, 'lux-test-2026-12-23-0905.zip');
 
   const files = unzip(bytes);
   assert.deepEqual(Object.keys(files), ['shot-1.nv12', 'shot-2.nv12', 'shots.json', 'report.json']);
   const list = JSON.parse(new TextDecoder().decode(files['shots.json']));
   assert.deepEqual([list.format, list.bt601, list.limited, list.shots.length], ['NV12', true, false, 2]);
-  const around = 1.2 * 380 * scale; // the picture, and a tenth of it on every side
+  const around = 1.1 * 380 * scale; // the picture, and a twentieth of it on every side
   assert.ok(Math.abs(list.shots[0].width - around) <= 4, `only the picture and a little around it: ${list.shots[0].width}`);
   assert.equal(list.shots[1].state, 'added');
   assert.deepEqual(JSON.parse(new TextDecoder().decode(files['report.json'])), { page: 'test' });
@@ -71,6 +71,24 @@ test('a saved scan can be read again by still/sim/read-shots.mjs', () => {
   } finally {
     rmSync(folder, { recursive: true });
   }
+});
+
+test('the newest photos are saved, as many as a phone can send on', () => {
+  const shots = [1, 2, 3, 4].map((n) => {
+    const frame = { format: 'NV12', width: 400, height: 400, layout: [{ offset: 0, stride: 400 }, { offset: 160000, stride: 400 }], bt601: true, limited: false };
+    return { data: new Uint8Array(240000).fill(n).buffer, frame, marks: square(100, 100, 181), origin: { x: 0, y: 0 }, facts: { n } };
+  });
+  const saved = (largest) => {
+    const files = unzip(testPictures(shots, {}, { largest }).bytes);
+    const list = JSON.parse(new TextDecoder().decode(files['shots.json'])).shots;
+    for (const { file, n, width, height } of list) assert.deepEqual([files[file].length, files[file][0]], [(width * height * 3) / 2, n]);
+    return list.map(({ n }) => n);
+  };
+  const one = unzip(testPictures(shots, {}).bytes)['shot-1.nv12'].length;
+  assert.deepEqual(saved(4 * one), [1, 2, 3, 4]);
+  assert.deepEqual(saved(4 * one - 1), [2, 3, 4]);
+  assert.deepEqual(saved(2 * one), [3, 4]);
+  assert.deepEqual(saved(10), [4], 'one is always there');
 });
 
 test('a photo that went through a canvas is saved as a camera would have delivered it', () => {

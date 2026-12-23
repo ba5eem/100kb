@@ -149,6 +149,8 @@ await run('files', {
   async steps({ choose, check, title, settled, receives, shot, frame }) {
     const picture = await screenshot('picture', { width: 1000, height: 900, size: 2, at: [100, 100] });
     const nothing = await screenshot('nothing', { width: 1200, height: 900, size: 0.01, at: [5, 5] });
+    const wall = await screenshot('wall', { width: 1200, height: 900, size: 0.01, at: [5, 5], type: 'jpeg' });
+    const cut = await screenshot('cut', { width: 1170, height: 2532, size: 3, at: [15, 1600] }); // the page was not scrolled far enough
     const small = await screenshot('small', { picture: 'full', width: 1200, height: 900, size: 0.9, at: [300, 200], isSmooth: true });
     const zoomed = await screenshot('zoomed-full', { picture: 'full', width: 1200, height: 900, size: 1.1, at: [300, 200], isSmooth: true });
     const other = await screenshot('other', { width: 1200, height: 900, size: 2, at: [100, 100], type: 'jpeg' });
@@ -164,10 +166,12 @@ await run('files', {
       [[paths.pdf], 'That photo cannot be opened'],
       [[paths.broken], 'That photo did not arrive'],
       [[paths.empty], 'That photo did not arrive'],
-      [[nothing], 'No picture was found in that photo'],
+      [[wall], 'No picture was found in that photo'],
+      [[nothing], 'No picture was found in that screenshot'],
+      [[cut], 'No picture was found in that screenshot'],
       [[small], 'The picture is too small in the screenshot'],
       [[zoomed], 'The screenshot is not sharp enough'],
-      [[nothing, paths.broken], 'No picture was found in these photos'],
+      [[nothing, paths.broken], 'No picture was found in these screenshots'],
     ]) {
       await choose(...chosen);
       await settled();

@@ -1,6 +1,6 @@
 // What the page says when something does not work, in words that say what to do.
 
-import { NIGHT, distance, isNightLight } from './advice.js';
+import { EASY, NIGHT, distance, isNightLight } from './advice.js';
 
 /** iOS 18 and 26 have them behind one more button than iOS 17 and 27. */
 const WEBSITE_SETTINGS = 'In Safari, tap the button beside the address, then the three dots if you see them, and under Website Settings';
@@ -58,32 +58,35 @@ export function contentProblem(code) {
 
 /** Pixels of the photo for each pixel of the picture: with fewer, the person has to come closer. */
 const WANTED = 4;
-/** When so many photos are not enough, more of them will hardly be. */
+/** When so many photos are not enough, there may be an easier way than still more of them. */
 const MANY = 5;
 /** The Camera app changes to a softer lens at about 15 cm, and the main lens of some iPhones needs 20. */
 const NEAREST = distance(0.2);
 
 /**
  * Why the photos did not bring the file.
- * @param {{state: string, scale: number, kind: string, light?: object} | null} last  what became of the last photo in which there was a
- *        picture, see Reading.add(), and what kind of file it was; null when there was no picture in any
+ * @param {{state: string, scale: number, kind: string, light?: object, classIndex?: number} | null} last  what became of the last photo in
+ *        which there was a picture, see Reading.add(), and what kind of file it was; null when there was no picture in any
  * @param {object} how
+ * @param {string} how.kind        what kind of file the last one was that could be opened. A screenshot is a PNG
  * @param {number} how.photos      how many were chosen
  * @param {number} how.count       how many have been added up so far
  * @param {boolean} how.hasCamera  this page can use the camera
  */
-export function photoProblem(last, { photos, count, hasCamera }) {
+export function photoProblem(last, { kind, photos, count, hasCamera }) {
   const kept = count ? ' What has been read so far is kept.' : '';
   if (!last) {
-    return {
-      title: photos === 1 ? 'No picture was found in that photo' : 'No picture was found in these photos',
-      detail: `Go closer, so that the picture fills most of the photo. All four corners must be in it, sharp and without reflections. In the Camera app, tap 2× first.${kept}`,
-    };
+    const isScreenshot = kind === 'PNG';
+    const [it, them] = isScreenshot ? ['that screenshot', 'these screenshots'] : ['that photo', 'these photos'];
+    const advice = isScreenshot
+      ? 'All of the picture must be in it, with its four corners. Scroll until you see the whole picture, and take the screenshot again.'
+      : 'Go closer, so that the picture fills most of the photo. All four corners must be in it, sharp and without reflections. In the Camera app, tap 2× first.';
+    return { title: `No picture was found in ${photos === 1 ? it : them}`, detail: `${advice}${kept}` };
   }
   if (last.kind === 'PNG') {
     return {
       title: last.scale < 1 ? 'The picture is too small in the screenshot' : 'The screenshot is not sharp enough',
-      detail: `Show the picture with the Lux sender on the other screen, with the zoom of that page at 100 %, and take the screenshot again.${kept}`,
+      detail: `Show the picture with the Lux sender, with the zoom of that page at 100 %, and take the screenshot again.${kept}`,
     };
   }
   if (last.scale < WANTED) {
@@ -93,8 +96,8 @@ export function photoProblem(last, { photos, count, hasCamera }) {
   if (last.state !== 'added') return { title: 'The photo is not sharp enough', detail: `Hold the phone still, not closer than ${NEAREST}, and take it again.${kept}` };
   return {
     title: count === 1 ? 'One photo is not enough' : 'These photos are not enough yet',
-    detail: count < MANY
+    detail: count < MANY || last.classIndex >= EASY
       ? `Take another one: as close as it stays sharp, with the other screen at full brightness and without reflections.${hasCamera ? ' Or go on with the camera.' : ''}${kept}`
-      : `${hasCamera ? 'Go on with the camera, or show' : 'Show'} less on the other screen: a file of up to 32 KB is much easier to read.${kept}`,
+      : `Take more of them, ${hasCamera ? 'go on with the camera, ' : ''}or show less on the other screen: a file of up to 32 KB is much easier to read.${kept}`,
   };
 }

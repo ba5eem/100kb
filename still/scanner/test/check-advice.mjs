@@ -76,6 +76,33 @@ await run('advice', {
   },
 });
 
+await run('lost', {
+  before: [withPhone(pictures)],
+  async steps({ page, frame, check, says, listen, shot }) {
+    await frame.evaluate(() => Object.assign(window.scene, { picture: 'endless', size: 2.3 }));
+    await frame.click('#camera');
+    await frame.waitForFunction(() => window.luxScanner.report().count >= 2, null, { timeout: 15000 });
+    await frame.evaluate(() => (window.scene.picture = ''));
+    await says('The picture is not found any more');
+    // whoever tries the tips has to see whether the signal rises, also on a small phone
+    for (const [width, height] of [[375, 548], [390, 664], [667, 331]]) {
+      await page.setViewportSize({ width, height });
+      const { bottom, top } = await frame.evaluate(() => ({ bottom: document.getElementById('progress').getBoundingClientRect().bottom, top: document.getElementById('title').getBoundingClientRect().top }));
+      check(bottom <= height && bottom <= top, `at ${width} × ${height} the signal ends at ${Math.round(bottom)} px, and the advice begins at ${Math.round(top)} px`);
+    }
+    await page.setViewportSize({ width: 375, height: 548 });
+    await shot('tips');
+    // what was wrong with the last picture is not said about the next one
+    await frame.evaluate(() => Object.assign(window.scene, { picture: 'endless', size: 1.3 }));
+    await says('Move closer');
+    await frame.click('#stop');
+    await frame.evaluate(() => (window.scene.picture = ''));
+    await frame.click('#camera');
+    const words = await listen(3);
+    check(words.some((title) => title.startsWith(SEARCHING)) && !words.includes('Move closer'), `after a new start it says ${words.join(' / ')}`);
+  },
+});
+
 await run('stuck', {
   before: [withPhone(pictures)],
   async steps({ frame, check, says, fits, saved, shot }) {

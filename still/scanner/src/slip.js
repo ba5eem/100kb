@@ -5,6 +5,8 @@ import { copyText, saveFile, waysToSave } from '../../../scanner/src/save.js';
 
 /** Another file is scanned after a tap. When this one has not been saved, only after a second one, and not before so many ms. */
 const SECOND_TAP_MS = 600;
+/** What a browser says of a file that it does not know. It would tell a person nothing. */
+const UNKNOWN_TYPE = 'application/octet-stream';
 
 const $ = (id) => document.getElementById(id);
 
@@ -33,7 +35,7 @@ export class Slip {
     name.textContent = file.name;
     facts.textContent = [
       formatBytes(file.bytes.byteLength),
-      file.type && file.type.split(';')[0],
+      file.type !== UNKNOWN_TYPE && file.type.split(';')[0],
       `${file.photos} ${file.photos === 1 ? 'photo' : 'photos'}`,
       file.seconds && formatSeconds(file.seconds),
     ].filter(Boolean).map((fact) => fact.replaceAll(' ', '\u00a0')).join(' · ');

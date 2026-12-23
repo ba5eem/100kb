@@ -9,7 +9,9 @@ const KEPT = 4;
 /** … and, as long as there is none, so many of those that were refused: they show why. */
 const KEPT_REFUSED = 2;
 /** The room around the picture that is saved with it, as a share of its width. */
-const ROOM_AROUND = 0.1;
+const ROOM_AROUND = 0.05;
+/** So many bytes of photos are saved at most. The file has to get from the phone to those people, and GitHub takes no more than 25 MB. */
+const LARGEST = 24e6;
 
 /**
  * A photo as it is kept.
@@ -166,11 +168,20 @@ const textFile = (name, value) => {
 
 /**
  * One file with everything: the photos, shots.json that says how to read them, and the report.
- * @param {Shot[]} shots
+ * @param {Shot[]} taken  the newest ones that fit are in the file, and at least one
  * @param {object} report
  */
-export function testPictures(shots, report, now = new Date()) {
-  const areas = shots.map(({ marks, frame }) => areaAround(marks, frame.width, frame.height, ROOM_AROUND));
+export function testPictures(taken, report, { now = new Date(), largest = LARGEST } = {}) {
+  const shots = [];
+  const areas = [];
+  let size = 0;
+  for (const shot of [...taken].reverse()) {
+    const area = areaAround(shot.marks, shot.frame.width, shot.frame.height, ROOM_AROUND);
+    size += (area.width * area.height * 3) / 2;
+    if (shots.length && size > largest) break;
+    shots.unshift(shot);
+    areas.unshift(area);
+  }
   const photos = shots.map((shot, i) => ({ name: `shot-${i + 1}.nv12`, ...planesWriter(shot, areas[i]) }));
   const { bt601, limited } = shots[shots.length - 1].frame;
   const tenths = (n) => Math.round(10 * n) / 10;

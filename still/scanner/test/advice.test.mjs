@@ -98,6 +98,17 @@ test('at a limit the advice does not change back and forth', () => {
   assert.deepEqual(new Set(said), new Set(['closer']));
   assert.equal(advisor.advise(view({ scale: 4.5 }), 40).kind, 'reading');
   assert.equal(advisor.advise(view({ scale: 4.1 }), 50).kind, 'reading');
+  // the lists of tips do not either
+  for (const [limit, changes] of [[6, { sinceRise: 12 }], [5, { sinceRise: 12 }], [6, { count: 4, signal: 0.5 }]]) {
+    const other = new Advisor();
+    const words = [-0.05, 0.05, -0.02, 0.1].map((step, i) => JSON.stringify(other.advise(view({ ...changes, scale: limit + step }), 5 * i)));
+    assert.equal(new Set(words).size, 1, words.join('\n'));
+  }
+});
+
+test('a picture that was in view already is not called one that was never found', () => {
+  assert.equal(new Advisor().advise(view({ missingFor: 9, count: 3 }), 0).title, 'The picture is not found any more');
+  assert.equal(new Advisor().advise(view({ missingFor: 9, count: 0 }), 0).title, 'No picture found yet');
 });
 
 test('the words are short, plain and calm', () => {

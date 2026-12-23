@@ -347,6 +347,15 @@ pre:focus-visible {
   color: var(--soft);
 }
 
+/* Below a list of tips the signal would be out of view, and whoever tries them has to see whether it rises. */
+.panel:has(#tips:not([hidden])) .signal {
+  order: -1;
+}
+
+.panel:has(#tips:not([hidden])) :is(.scale, #count) {
+  display: none;
+}
+
 .offer {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

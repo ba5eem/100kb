@@ -269,6 +269,7 @@ function scan() {
   state.firstPhoto = newNumber();
   state.advisor = new Advisor();
   state.since = state.missingSince = performance.now();
+  state.last = null; // what it was like before says nothing about what is in view now
   state.refused = 0;
   keepAwake();
   render();
@@ -334,6 +335,7 @@ async function readPhotos(files) {
 
   let last = null; // the last photo with the picture
   let opened = 0; // how many photos could be opened
+  let kind = ''; // what the last one of these was
   let problem = ''; // why the last one that could not be opened could not
   let isWorthIt = false; // there is something that has not been tried with all patience
   for (const [index, file] of files.entries()) {
@@ -349,6 +351,7 @@ async function readPhotos(files) {
       }
       if (!photo) return;
       opened++;
+      kind = photo.kind;
       if (photo.state !== 'nothing') last = photo;
       if (photo.state === 'added') isWorthIt = true;
     } catch (error) {
@@ -365,7 +368,7 @@ async function readPhotos(files) {
     if (isOver()) return;
   }
   const count = state.progress ? state.progress.count : 0;
-  stopAndSay(opened ? photoProblem(last, { photos: files.length, count, hasCamera: !inApp }) : fileProblem(problem));
+  stopAndSay(opened ? photoProblem(last, { kind, photos: files.length, count, hasCamera: !inApp }) : fileProblem(problem));
 }
 
 /** Where a point of a photo is in the finder, which shows all of it. */
@@ -436,7 +439,7 @@ function contentFailed(code) {
 function scanAnother() {
   state.phase = 'idle';
   startOver();
-  stopAndSay(reader.isBroken ? readerProblem(browser) : { title: 'Scan the next picture', detail: 'Show it on the other screen first, then start the camera.' });
+  stopAndSay(reader.isBroken ? readerProblem(browser) : { title: 'Scan the next picture', detail: `Show it on the other screen first, then ${inApp ? 'choose a photo of it' : 'start the camera'}.` });
   window.scrollTo(0, 0);
 }
 
@@ -688,7 +691,7 @@ els.zoom.addEventListener('click', ({ target }) => {
 els.stop.addEventListener('click', () => {
   const { phase, since, progress } = state;
   if (phase === 'scanning' && performance.now() - since > 1000 * PATIENCE) state.needsHelp = true;
-  stopAndSay(progress ? { title: 'Stopped', detail: `${IS_KEPT} Go on with the camera or with a photo.` } : FIRST_WORDS);
+  stopAndSay(progress ? { title: 'Stopped', detail: `${IS_KEPT} Go on with ${inApp ? '' : 'the camera or with '}a photo.` } : FIRST_WORDS);
 });
 els.forget.addEventListener('click', () => {
   startOver();

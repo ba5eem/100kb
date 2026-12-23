@@ -28,10 +28,14 @@ test('what comes out and is no file', () => {
 });
 
 test('why the photos were not enough', () => {
-  const one = { photos: 1, count: 1, hasCamera: true };
+  const one = { kind: 'JPEG', photos: 1, count: 1, hasCamera: true };
   assert.equal(photoProblem(null, { ...one, count: 0 }).title, 'No picture was found in that photo');
   assert.match(photoProblem(null, { ...one, count: 0 }).detail, /^Go closer.*2×/, 'most often it is too small to be found');
   assert.match(photoProblem(null, { ...one, photos: 3, count: 2 }).detail, /is kept/);
+  const cut = photoProblem(null, { ...one, kind: 'PNG', count: 0 });
+  assert.equal(cut.title, 'No picture was found in that screenshot');
+  assert.match(cut.detail, /four corners.*Scroll/);
+  assert.doesNotMatch(cut.detail, /closer|2×/, 'nobody holds a phone in front of a screenshot');
   assert.match(photoProblem({ state: 'added', scale: 2.2 }, one).detail, /Go closer/);
   for (const [state, scale, title] of [['seen', 0.8, /too small in the screenshot/], ['added', 1.25, /not sharp enough/]]) {
     const problem = photoProblem({ state, scale, kind: 'PNG' }, one);
@@ -46,7 +50,10 @@ test('why the photos were not enough', () => {
   const { title, detail } = photoProblem({ state: 'added', scale: 5 }, one);
   assert.equal(title, 'One photo is not enough');
   assert.match(detail, /Take another one: as close as it stays sharp.*camera.*is kept/);
-  assert.match(photoProblem({ state: 'added', scale: 5 }, { ...one, photos: 5, count: 5 }).detail, /camera, or show less.*is kept/);
+  assert.match(photoProblem({ state: 'added', scale: 5, classIndex: 0 }, { ...one, photos: 5, count: 5 }).detail, /^Take more of them.*camera, or show less.*is kept/);
+  for (const classIndex of [4, 5]) {
+    assert.doesNotMatch(photoProblem({ state: 'added', scale: 5, classIndex }, { ...one, photos: 5, count: 5 }).detail, /show less/, 'it is one of the easier ones already');
+  }
   for (const count of [1, 5]) assert.doesNotMatch(photoProblem({ state: 'added', scale: 5 }, { photos: 5, count, hasCamera: false }).detail, /camera/);
   assert.match(fileProblem('broken').detail, /again/);
   assert.match(fileProblem('unknown').detail, /screenshot/);
