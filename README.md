@@ -13,8 +13,8 @@ format is called Lux. It treats the screen and the camera the way a modem treats
 - **Every pixel carries nine bits**: one of eight steps of light in each of red, green and blue.
 - **The reader measures the camera first.** A camera smears neighbouring pixels into each other and mixes their colours. The reader knows
   3,905 of the pixels in advance, learns from them what this camera makes of this screen, and undoes it.
-- **No pixel has to be seen clearly.** For each one the reader works out how likely every colour is, and adds that up over several photos of
-  the same picture until enough is known.
+- **No pixel has to be seen clearly.** For each one the reader works out how likely every colour is, from the sum of several photos of the
+  same picture if one is not enough.
 - **A third of the bits are there to repair the others.** The full picture comes out complete, bit for bit, as soon as about six of the nine
   bits per pixel have arrived. The scanner then checks the SHA-256 of the file.
 
@@ -52,9 +52,9 @@ screen get along at all. The scanner says what else can help.
 ### How much fits
 
 At most 102,400 bytes, whatever they are. Text and the like is compressed first, so more of it fits. The less there is, the easier the
-picture is to read, because the sender fills the rest with bits that repair the others:
+picture is to read, because the sender then uses fewer steps of light or more bits that repair the others:
 
-| compressed content up to | bits that have to arrive, of nine per pixel |
+| compressed content up to | bits per pixel that have to arrive |
 | --- | --- |
 | 102,400 bytes | 6 |
 | 85,300 bytes | 5 |
@@ -75,8 +75,8 @@ to come closer. The figures below come from the data of the lenses and screens, 
 
 ### What "380 px" means here
 
-The picture has 380 × 380 pixels, and the sender shows it 380 CSS pixels wide, the unit web pages are laid out in. A high-density screen draws
-each of these pixels with four or nine physical ones; the picture does not carry more because of that.
+The picture has 380 × 380 pixels, and the sender shows it at most 380 CSS pixels wide, the unit web pages are laid out in. A high-density
+screen can draw each of these pixels with four or nine physical ones; the picture does not carry more because of that.
 
 ## Use the scanner page
 
