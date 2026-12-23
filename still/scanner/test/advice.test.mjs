@@ -48,8 +48,7 @@ test('when the signal does not rise any more, the tips fit what is wrong', () =>
   assert.deepEqual(tips({ scale: 7, classIndex: 3 }), ['Turn', 'Or show less']);
   assert.deepEqual(tips({ scale: 7, classIndex: 4 }), ['Turn'], 'it is one of the easier ones already');
   const refused = (classIndex) => new Advisor().advise(view({ refused: 12, classIndex }), 0).tips.join(' ');
-  for (const classIndex of [undefined, 0, 3]) assert.match(refused(classIndex), /show less/);
-  assert.doesNotMatch(refused(4), /show less/);
+  for (const classIndex of [undefined, 0, 4]) assert.match(refused(classIndex), /If the file there is larger than 32 KB, show less/, 'the class is that of an earlier picture, or unknown');
 });
 
 test('another distance beats holding still while the signal is far from complete', () => {

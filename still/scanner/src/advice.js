@@ -95,6 +95,8 @@ const BEST_DISTANCE = 'Come closer until the picture looks blurred, then go back
 const STEADY = 'Wipe the lens, and hold the phone still, straight over the picture.';
 const BRIGHT_SCREEN = 'Turn the other screen to full brightness, and so that no lamp shows in it.';
 const LESS_DATA = 'Or show less there: a file of up to 32 KB is much easier to read.';
+/** The same when nobody knows yet how much the picture holds: that comes out with the first photo that is added. */
+const LESS_DATA_IF = 'If the file there is larger than 32 KB, show less: that is much easier to read.';
 /** Pictures of this class and those after it hold no more than that. */
 export const EASY = 4;
 const lessData = (classIndex) => (classIndex >= EASY ? [] : [LESS_DATA]);
@@ -152,7 +154,7 @@ export class Advisor {
 
   /** @param {number} comingFor  for how many seconds the person has been asked to come closer */
   #choose(view, comingFor) {
-    const { isPaused, isStarting, hasFailed, missingFor, scale, sharpness, light, refused, count, signal, sinceRise, classIndex, nearest, zoom } = view;
+    const { isPaused, isStarting, hasFailed, missingFor, scale, sharpness, light, refused, count, signal, sinceRise, nearest, zoom } = view;
     if (isPaused) {
       return {
         kind: 'paused',
@@ -192,7 +194,7 @@ export class Advisor {
     }
     if (light && light.red > 0.01 && this.#isBelow('blueLight', light.blue / light.red)) return NIGHT;
     if (refused >= LIMITS.stuckAfter) {
-      const tips = [STEADY, 'Move back until the picture looks sharp.', BRIGHT_SCREEN, ...lessData(classIndex)];
+      const tips = [STEADY, 'Move back until the picture looks sharp.', BRIGHT_SCREEN, LESS_DATA_IF];
       return { kind: 'stuck', title: 'The picture cannot be read yet', tips };
     }
     if (sharpness) {

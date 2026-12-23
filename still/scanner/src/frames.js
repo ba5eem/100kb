@@ -83,8 +83,18 @@ function sample(brightness, stride, step) {
   return { print, isDark: brightest < 24 };
 }
 
-/** For a canvas whose pixels are read. It keeps the strong colours of an iPhone's camera, where the browser can do that. */
-export const contextFor = (canvas) => canvas.getContext('2d', { alpha: false, willReadFrequently: true, colorSpace: 'display-p3' });
+/**
+ * For a canvas whose pixels are read. It keeps the strong colours of an iPhone's camera, where the browser can do that. Safari throws an
+ * error where the system cannot, as in the iOS Simulator.
+ */
+export function contextFor(canvas) {
+  const settings = { alpha: false, willReadFrequently: true };
+  try {
+    return canvas.getContext('2d', { ...settings, colorSpace: 'display-p3' });
+  } catch {
+    return canvas.getContext('2d', settings);
+  }
+}
 
 export class FramePump {
   /**

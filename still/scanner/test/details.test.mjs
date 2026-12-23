@@ -41,6 +41,11 @@ test('before anything has happened, and with a photo from the library', () => {
   assert.deepEqual(rows[3], ['Last error', 'x']);
 });
 
+test('the zoom was changed while the first photo was being read', () => {
+  const names = rowsOf({ ...SCANNED, last: { light: SCANNED.last.light, sharpness: SCANNED.last.sharpness, classIndex: 0 } }).map(([name]) => name);
+  assert.ok(!names.includes('Scale') && names.includes('Light'));
+});
+
 test('the text to copy has every line, and one more that a program can read', () => {
   const lines = textOf(SCANNED, { measured: { a: [1, 2] } }).split('\n');
   assert.equal(lines[0], 'Lux scanner');

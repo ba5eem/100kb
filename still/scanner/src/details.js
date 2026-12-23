@@ -68,7 +68,7 @@ export function rowsOf({ build, camera, frames, photos, ms, pixels, photo, last,
   }
   if (photo) rows.push(['Last photo', `${[photo.kind, `${photo.size.width} × ${photo.size.height}`].filter(Boolean).join(', ')}, read at ${rounded(100 * photo.scale, 0)} %`]);
   if (last) {
-    rows.push(['Scale', `${rounded(last.scale)} camera pixels per module`]);
+    if (last.scale) rows.push(['Scale', `${rounded(last.scale)} camera pixels per module`]); // unknown when the zoom has just been changed
     if (last.sharpness) rows.push(['Sharpness', colours(last.sharpness)]);
     if (last.light) rows.push(['Light', colours(last.light)]);
     if (last.classIndex !== undefined) rows.push(['Class', String(last.classIndex)]);

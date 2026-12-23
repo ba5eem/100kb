@@ -171,6 +171,32 @@ await run('app', {
   },
 });
 
+/** Safari does this where the system has no canvas with these colours, as in the iOS Simulator. */
+const withoutWideColours = [
+  () => {
+    const { getContext } = HTMLCanvasElement.prototype;
+    HTMLCanvasElement.prototype.getContext = function (kind, settings) {
+      if (settings && settings.colorSpace === 'display-p3') throw new TypeError('Type error');
+      return getContext.call(this, kind, settings);
+    };
+  },
+];
+
+await run('plain-colours', {
+  before: [withPhone(pictures, { turn: null }), withoutWideColours],
+  async steps({ frame, check, choose, receives, report }) {
+    await frame.click('#camera');
+    await receives(NOTE, 'note ключ.txt');
+    const { pixels } = await report();
+    check(pixels.way === 'canvas', `the frames did not go through a canvas: ${JSON.stringify(pixels)}`);
+    await frame.click('#again');
+    await frame.click('#again');
+    const { classIndex, payload } = packPayload({ content: NOTE, name: 'note ключ.txt', mime: 'text/plain' });
+    await choose(pngFile('plain', photo(classIndex, { payload, scale: 2, margin: 200 })));
+    await receives(NOTE, 'note ключ.txt');
+  },
+});
+
 for (const [name, script, title] of [
   ['lockdown', () => delete window.WebAssembly, 'Lockdown Mode blocks this page'],
   ['old', () => (WebAssembly.validate = () => false), 'This browser is too old'],
