@@ -71,7 +71,8 @@ public final class PictureScan: @unchecked Sendable {
     static let forgetting = 2.0
     /// After so many large enough photos in a row that could not be added, what is in view may be anything.
     static let doubts = 4
-    /// And after so many, the photos before them are of no use: the reader starts over.
+    /// And after so many, the photos before them are of no use either, unless they have brought much of the signal: the reader starts over.
+    /// Good ones stay, because whoever goes too close comes back in a moment.
     static let strangers = 12
 
     private let reader = LuxReader.shared
@@ -140,7 +141,7 @@ public final class PictureScan: @unchecked Sendable {
         let isStrange = outcome == .poor || (outcome == .seen && info.scale >= ScanLimits.wantedDetail)
         strange = isStrange ? strange + 1 : 0
         if strange >= PictureScan.doubts { report.isRepeat = false }
-        if strange >= PictureScan.strangers { startOver() }
+        if strange >= PictureScan.strangers, coach.signal < ScanLimits.halfway { startOver() }
         return report
     }
 

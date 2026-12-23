@@ -103,8 +103,22 @@ final class ScanTests: XCTestCase {
         for report in reports { XCTAssertTrue([.seen, .poor].contains(report.info.outcome), "\(report.info.outcome)") }
         XCTAssertEqual(reports.map(\.isRepeat), [true, true, true, false])
         XCTAssertNotEqual(reports[3].advice, .holdStill)
-        // The first one comes back.
-        XCTAssertTrue(film(photo, scan, at: 12).isRepeat)
+        // The first one comes back. However many photos did not fit, those before them count.
+        for step in 4..<14 { _ = look(covered, scan, at: 11 + 0.1 * Double(step)) }
+        let back = film(photo, scan, at: 12.5)
+        XCTAssertTrue(back.isRepeat)
+        XCTAssertGreaterThan(back.info.count, 3)
+    }
+
+    func testPhotosThatDoNotFitEndASumOfLittleUse() {
+        let photo = TestPhoto(5, payload: picture(of: content))
+        var covered = TestPhoto(5, payload: picture(of: testBytes(3000, seed: 8)))
+        covered.cover(0.8)
+        let scan = PictureScan()
+        // Nobody has tried to solve, so there is no signal.
+        for step in 0..<3 { XCTAssertEqual(look(photo, scan, at: 0.1 * Double(step)).info.count, step + 1) }
+        for step in 3..<15 { _ = look(covered, scan, at: 0.1 * Double(step)) }
+        XCTAssertEqual(look(photo, scan, at: 1.6).info.count, 1)
     }
 
     func testContentThatIsNotRightIsRefusedAndTheScanGoesOn() {
