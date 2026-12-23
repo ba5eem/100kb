@@ -29,7 +29,7 @@ test('the C encoder draws the same pictures', async () => {
   }
 });
 
-test('the average light of a picture is close to the grey that belongs around it', () => {
+test('every picture shines as brightly as a middle grey, whatever it holds', () => {
   for (const { index } of CLASSES) {
     const rgba = drawPicture(index, testPayload(index));
     const light = (v) => (v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4);

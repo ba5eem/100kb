@@ -34,14 +34,15 @@ The payload has exactly the size of the class:
 | 4 | `n` | the envelope: SHA-256, name, type and content, as described under "Envelope" in [docs/PROTOCOL.md](../docs/PROTOCOL.md) |
 | 4 + `n` | the rest | zeros |
 
-A sender compresses the content with raw DEFLATE when that makes it shorter.
+A sender compresses the content with raw DEFLATE when that makes it shorter. So that 100 KiB always fit, it cuts the name to 100 bytes, before the
+extension, and leaves out a type longer than 56 bytes.
 
 **Mask.** Every byte after the first four, zeros included, is combined by xor with `next() >> 24` of the [numbers](#pseudo-random-numbers) with
 seed `0x5EA1ED00 + m`. A sender takes the first 15 bits of the SHA-256 of the envelope for `m`; a reader takes the number that it finds.
 
 The mask is there because the reader adds up photos, and has to notice when another picture comes into view. Without it, a small file under two
-names, or two versions of a text, would give pictures that are alike almost everywhere. With it, they have nothing in common but the reference
-modules.
+names, or two versions of a text, could give pictures so alike that the reader takes them for one. With it, they have nothing in common but the
+reference modules.
 
 ## Modules
 
@@ -57,8 +58,9 @@ modules.
 4. **Data modules**, all others: 137,823, numbered row by row.
 
 What is around the picture on the screen is not part of the format. Best is plain white, and much of it. A camera sets its exposure by the whole view,
-so a bright surrounding makes for a darker photo, and that is safe: a quarter of the usual light costs the reader next to nothing, while twice as much
-costs it 1 to 2 bits per module, because the lightest steps run together. This is what happens in a dark room with a dark page.
+so a bright surrounding makes for a darker photo, and that is the safer side: in simulated photos, a quarter of the usual light costs a sharp photo
+next to nothing, and one a little out of focus up to 2 bits per module, while twice as much costs up to 2.5, because the lightest steps run together.
+This is what happens in a dark room with a dark page.
 
 ### Levels
 
@@ -104,7 +106,7 @@ Seed `0x4C555831 + class`. Reference modules row by row, for each red, green, bl
 
 The graphs are the files in [graphs/](graphs), called after the bits per colour and `K`. In each, `Z`, `kb` and `q` are `Z`, `K` and `Q`; `level[c]` is
 the strength of column `c`, check columns included; `edges[c]` lists the pairs of content column `c`, each as `[layer, shift]`. They were found by a
-search for this format; with plain noise they need 1.4 to 2 % more than the theoretical least. `node still/graphs/build-tables.mjs` turns them into
+search for this format; with plain noise they need 2 to 5 % more than the theoretical least. `node still/graphs/build-tables.mjs` turns them into
 the tables of both encoders.
 
 ## Reading
@@ -115,14 +117,15 @@ Nothing here is prescribed; this is what [core/](core) does.
    sizes, because a sharp photo of a monitor shows red, green and blue stripes that cut the marks to pieces. The marks are alike: which way up the
    picture is, and its class, follow from the reference modules near the corners.
 2. Lay an elastic grid over the photo: the view from the four corners, then smooth bends until the reference modules fit, region by region.
-3. Sample each module at 3 × 3 places, even out local light, and add the photo to the sum of all photos so far, shifted to fit to about 0.01 module.
-   Sharper photos count more. The photo is taken as the camera delivers it, brightness and colour planes apart: a conversion to RGB cuts off colours
-   that no screen can show, and with them information about the fine details.
+3. Sample each module at 3 × 3 places, even out local light, and add the photo to the sum of all photos so far, shifted to fit to a few hundredths of
+   a module. Sharper photos count more. The photo is taken as the camera delivers it, brightness and colour planes apart: a conversion to RGB cuts
+   off colours that no screen can show, and with them information about the fine details.
 
    A photo of another picture must not get into the sum. The reference modules are the same in both, so they tell how much two photos of one picture
    have in common; the data modules farthest from them tell whether the rest agrees as well. What the camera adds by itself, such as moiré, would
    pass for agreement: it can be measured among reference modules of the same colour, and is taken off. If less than a quarter is left, the sum
-   starts over with the new photo.
+   starts over with the new photo. A photo of the same picture that cannot be fitted to the sum, because one of the two is too blurred, is not added
+   either: the better one of them stays.
 4. Learn a filter: from the light around a module, its square, and what the 24 neighbours most probably show, to the light of the module itself. The
    reference modules teach it, and with little weight all other modules. The light of a reference module itself comes from a filter that has learned
    without it: otherwise it would look better than its neighbours do, and the reader would think too well of itself. Repeat, because each round

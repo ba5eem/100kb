@@ -36,7 +36,7 @@ export class StillReader {
   #counted(state) {
     if (state === ADDED) {
       const { count } = this.info;
-      if (count <= this.#count) this.#solvedAt = 0; // another picture: the reader has started over
+      if (count <= this.#count) this.#solvedAt = 0; // the reader has started over, see `count` below
       this.#count = count;
     }
     return state;
@@ -108,7 +108,8 @@ export class StillReader {
    * sharpness: for red, green and blue, how much of the fine contrast has arrived, 0 … 1. Low in all three: out of focus or shaken.
    *            Low in blue only: a night mode takes the blue light out of the screen
    * corners: the middles of the four corner marks in the last photo, clockwise from its upper left, in pixels of the photo
-   * count: photos added. It goes back to 1 as soon as another picture has come into view: the reader starts over by itself
+   * count: photos added. It goes back to 1 as soon as another picture has come into view, or a photo that is much better than those so
+   *        far: the reader starts over by itself
    * bits, need: bits per module that got through at the last solve(), and how many the content takes. bits / need is the progress
    * match: 0 … 1, how well the last photo fits what is known of every picture. Low when it is blurred, or taken from too far away
    */

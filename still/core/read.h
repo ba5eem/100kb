@@ -479,7 +479,8 @@ static int find(const photo *im, float *h) {
         }
       }
     if (!found) continue;
-    for (int r = 0; r < 2; r++) {
+    for (int c = 0; c < 4; c++) project(h, middles[2 * c], middles[2 * c + 1], &quad[2 * c], &quad[2 * c + 1]);
+    for (int r = 0; r < 2; r++) {  // now exactly, unless something disturbs it
       float to[8];
       for (int c = 0; c < 4; c++) centre(im, h, c, to);
       float g[9];
@@ -725,7 +726,7 @@ static void even(void) {            // the data are random, so any region of 41 
 #define BOX(S) (S[b * (SIDE + 1) + d] - S[a * (SIDE + 1) + d] - S[b * (SIDE + 1) + c] + S[a * (SIDE + 1) + c])
         double n = BOX(sn), m = BOX(s1) / n, v = BOX(s2) / n - m * m;
         mu[x + PAD] = (float)m;
-        sg[x + PAD] = 1 / rootf((float)v + 1e-7f);
+        sg[x + PAD] = 1 / rootf(maxf((float)v, 0) + 1e-7f);  // rounding can leave it below 0 where all is of one colour
         sum += rootf((float)v) / (m + 1e-6);
       }
       for (int j = 0; j < FINE; j++) {
@@ -946,10 +947,11 @@ static int addPhoto(const photo *im) {
       same = compare(im, &t, px, .3f);
       if (isAnother()) again = 0;
     }
-    if (!again)
-      added = 0;
-    else if (same < .3f)  // the same picture, but one of the photos is too poor to put them together exactly
-      return info[LUX_STATE] = LUX_POOR;
+    if (again && same < .3f) {  // the same picture, but one of the two is too poor to put them together exactly: the better one stays
+      if (fit(unit, 0, pilots, cls, 0, 0) <= fit(acc, 0, pilots, cls, 0, 0)) return info[LUX_STATE] = LUX_POOR;
+      again = 0;
+    }
+    if (!again) added = 0;
   }
   if (!added) {  // the first photo of a picture
     takeFine(im, &p, px);

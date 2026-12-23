@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { packPayload } from '../js/payload.js';
-import { ADDED, NOTHING } from '../js/reader.js';
+import { ADDED, NOTHING, POOR } from '../js/reader.js';
 import { blurred, covered, newReader, photo, planes, sha256, spotted, striped, testBytes, testPayload, wavy, within } from './pictures.mjs';
 
 const reader = await newReader();
@@ -66,8 +66,21 @@ test('after a picture that could not be read, another one is tried at its first 
   assert.equal(reader.solve(), true);
 });
 
-for (const [classIndex, share, colour] of [[0, 0.3, [242, 242, 247]], [2, 0.4, [28, 28, 30]], [5, 0.4, [242, 242, 247]]]) {
-  test(`a window of one colour over a screenshot hides what is behind it and no more, class ${classIndex}`, () => {
+test('a first photo that is far out of focus gives way to a sharp one, and does not come back', () => {
+  const sharp = photo(0, { background: [255, 255, 255] });
+  const soft = wavy(blurred(sharp, 2), 30);
+  assert.equal(add(soft), ADDED);
+  assert.ok(reader.info.match < 0.45, `it is a poor one: ${reader.info.match}`);
+  for (const [shot, state] of [[sharp, ADDED], [soft, POOR]]) {
+    assert.equal(add(shot), state);
+    assert.equal(reader.info.count, 1);
+  }
+  assert.equal(reader.solve(), true);
+  assert.equal(sha256(reader.payload()), sha256(testPayload(0)));
+});
+
+for (const [classIndex, share, colour] of [[0, 0.3, [242, 242, 247]], [2, 0.4, [28, 28, 30]], [5, 0.4, [242, 242, 247]], [5, 0.4, [250, 250, 250]]]) {
+  test(`a window of one colour over a screenshot hides what is behind it and no more, class ${classIndex}, ${colour}`, () => {
     for (const scale of [2, 3]) {
       reader.reset();
       assert.equal(add(covered(photo(classIndex, { scale }), { share, colour })), ADDED);
@@ -77,16 +90,18 @@ for (const [classIndex, share, colour] of [[0, 0.3, [242, 242, 247]], [2, 0.4, [
   });
 }
 
-test('where a lamp is reflected nothing is left, and the rest is still read', () => {
-  const { data, frame } = planes(photo(5, { scale: 3 }));
-  const { width, height } = frame;
-  const [a, b] = [Math.round(0.3 * width) & ~1, Math.round(0.65 * width)];
-  for (let y = a; y < b; y++) data.fill(255, y * width + a, y * width + b);
-  for (let y = a / 2; y < b / 2; y++) data.fill(128, width * height + y * width + a, width * height + y * width + b);
-  assert.equal(reader.addPlanes(data, frame), ADDED);
-  assert.equal(reader.solve(), true);
-  assert.equal(sha256(reader.payload()), sha256(testPayload(5)));
-});
+for (const tint of [128, 127]) {
+  test(`where a lamp is reflected nothing is left, and the rest is still read, tint ${tint}`, () => {
+    const { data, frame } = planes(photo(5, { scale: 3 }));
+    const { width, height } = frame;
+    const [a, b] = [Math.round(0.3 * width) & ~1, Math.round(0.65 * width)];
+    for (let y = a; y < b; y++) data.fill(255, y * width + a, y * width + b);
+    for (let y = a / 2; y < b / 2; y++) data.fill(tint, width * height + y * width + a, width * height + y * width + b);
+    assert.equal(reader.addPlanes(data, frame), ADDED);
+    assert.equal(reader.solve(), true);
+    assert.equal(sha256(reader.payload()), sha256(testPayload(5)));
+  });
+}
 
 for (const [name, background] of [['black', [0, 0, 0]], ['grey', [181, 181, 181]], ['white', [255, 255, 255]]]) {
   test(`a picture on ${name} is found and read when each pixel is smeared over its neighbours`, () => {
@@ -112,6 +127,20 @@ for (const classIndex of [2, 3, 4, 5]) {
     assert.equal(sha256(reader.payload()), sha256(testPayload(classIndex)));
   });
 }
+
+test('a speck beside a corner mark does not cost the photo', () => {
+  const [scale, margin] = [3, 60];
+  const shot = blurred(photo(5, { scale, margin, background: [255, 255, 255] }), 1.5);
+  const [x, y] = [margin + 9 * scale - 14, margin + 9 * scale - 5]; // seen from the middle of the mark
+  for (let j = y - 4; j <= y + 4; j++) {
+    for (let i = x - 4; i <= x + 4; i++) if (Math.hypot(i - x, j - y) <= 4) shot.data.fill(0, 4 * (j * shot.width + i), 4 * (j * shot.width + i) + 3);
+  }
+  assert.equal(add(shot), ADDED);
+  const [corner] = reader.info.corners;
+  assert.ok(Math.hypot(corner.x - margin - 9 * scale, corner.y - margin - 9 * scale) < 2, `the mark is not at ${corner.x}, ${corner.y}`);
+  assert.equal(reader.solve(), true);
+  assert.equal(sha256(reader.payload()), sha256(testPayload(5)));
+});
 
 for (const [width, height] of [[820, 5300], [5300, 820], [900, 13000]]) {
   test(`a picture in a screenshot of a whole page is found and read, ${width} x ${height}`, () => {
