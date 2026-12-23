@@ -147,7 +147,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   if (!args.out) throw new Error('--out DIR is required');
   const content = args.file ? new Uint8Array(readFileSync(args.file)) : lcgBytes(args.seed ?? 2026, args.random ?? 102400);
-  const name = args.file ? basename(args.file) : `random-${content.length}.bin`;
+  const name = args.name ?? (args.file ? basename(args.file) : `random-${content.length}.bin`);
   const { digits, ...manifest } = renderScreens({ ...args, content, name });
   console.log(JSON.stringify(manifest));
 }

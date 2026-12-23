@@ -1,17 +1,21 @@
-# Xcode builds the app for the iOS Simulator, without signing: the one place where the app's Swift is compiled
-# against Apple's SDK. This needs a Mac, so it runs on a macOS runner.
+# Xcode compiles the app for a phone and for the iOS Simulator, then the app itself receives a file in the
+# Simulator: a transfer filmed by the simulated camera takes the place of the lens, everything behind it is
+# the real app. This needs a Mac, so it runs on a macOS runner.
 #
 # macOS runners cost about ten times as much as Linux runners on a private repository, so this workflow only
 # runs when the app, its package or its project change, and a newer push cancels an older run.
+# It reacts to `push`, not `pull_request`: a pull request's path filter looks at everything the pull request
+# has changed so far, so every later push would run it again.
 
 name: iOS app
 
 on:
   workflow_dispatch:
-  pull_request:
+  push:
     paths:
       - "ios/**"
       - "tools/gen_xcodeproj.rb"
+      - "tools/sim/simulator-check.sh"
       - ".github/workflows/ios.yml"
 
 permissions:
@@ -22,12 +26,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Xcode builds the app
+  app:
+    name: The app builds and receives a file
     runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
 
       - name: Toolchain
         run: |
@@ -35,30 +43,61 @@ jobs:
           xcodebuild -version
           mkdir -p "$RUNNER_TEMP/logs"
 
-      - name: Xcode reads the project
-        run: xcodebuild -list -project ios/AirGapQR.xcodeproj
-
-      - name: Build the app for the iOS Simulator, without signing
+      - name: Build for a phone, without signing
         run: |
           set -o pipefail
-          xcodebuild build \
-            -project ios/AirGapQR.xcodeproj \
-            -scheme AirGapQR \
-            -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee "$RUNNER_TEMP/logs/xcodebuild.log" | { grep -E "error:|warning:|^\*\* |^note: " || true; }
-          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/logs/xcodebuild.log"
+          xcodebuild build -project ios/AirGapQR.xcodeproj -scheme AirGapQR -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$RUNNER_TEMP/logs/phone.log" | { grep -E "error:|warning:|^\*\* |^note: " || true; }
+          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/logs/phone.log"
 
-      - name: The built app declares what it needs
+      - name: Package it for installing with your own Apple ID
         run: |
-          APP="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/AirGapQR.app"
-          test -d "$APP"
-          /usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist"
-          /usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$APP/Info.plist"
+          APP="$RUNNER_TEMP/build/Build/Products/Release-iphoneos/AirGapQR.app"
+          for key in NSCameraUsageDescription CFBundleIdentifier MinimumOSVersion UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
+            echo "$key: $(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Info.plist")"
+          done
+          test -f "$APP/PrivacyInfo.xcprivacy"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry AirGapQR-unsigned.ipa Payload)
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: AirGapQR-unsigned-ipa
+          path: ${{ runner.temp }}/ipa/AirGapQR-unsigned.ipa
+          retention-days: 30
+
+      - name: Build for the Simulator
+        run: |
+          set -o pipefail
+          xcodebuild build -project ios/AirGapQR.xcodeproj -scheme AirGapQR -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/build" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$RUNNER_TEMP/logs/simulator.log" | { grep -E "error:|warning:|^\*\* |^note: " || true; }
+          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/logs/simulator.log"
+
+      - name: Film a transfer of the 100 KiB sample
+        run: |
+          npm ci --ignore-scripts
+          python -m pip install --quiet numpy opencv-python-headless
+          node tools/sim/render-frames.mjs --out "$RUNNER_TEMP/screens" --name sample-100KiB.bin --count 140
+          python tools/sim/camera.py "$RUNNER_TEMP/screens" --record "$RUNNER_TEMP/film" --sensor 1920x1080 \
+            --fps 30 --late-ms 700 --limit-seconds 10 --no-read
+
+      - name: The app receives it in the Simulator
+        run: |
+          tools/sim/simulator-check.sh "$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/AirGapQR.app" \
+            "$RUNNER_TEMP/film" sample-100KiB.bin a1a6877913a6d079a573252cc2e08ef282587c0a91c83f32f124024bf9ab3816 \
+            "$RUNNER_TEMP/screenshots"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Turn compiler errors into annotations
         if: ${{ failure() }}

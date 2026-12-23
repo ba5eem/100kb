@@ -4,12 +4,14 @@
 #
 # macOS runners cost about ten times as much as Linux runners on a private repository, so this workflow only
 # runs when the reader, the protocol or the picture tools change, and a newer push cancels an older run.
+# It reacts to `push`, not `pull_request`: a pull request's path filter looks at everything the pull request
+# has changed so far, so every later push would run it again.
 
 name: Vision
 
 on:
   workflow_dispatch:
-  pull_request:
+  push:
     paths:
       - "ios/AGQRKit/**"
       - "tools/sim/camera.py"
