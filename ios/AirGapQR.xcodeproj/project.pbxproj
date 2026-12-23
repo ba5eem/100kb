@@ -1,0 +1,464 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		02D2D27FECD24DD81DB93EBF /* ScannerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B303F00D4ACCDA934B901670 /* ScannerModel.swift */; };
+		0CFA9A6E54CF7611CBE8437D /* CameraController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01DF991459C10469CB7F7678 /* CameraController.swift */; };
+		0EE09D9676B7EB3FEE08E0A5 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 22E08DB48C81EC58104FE04E /* Assets.xcassets */; };
+		1284A9ED73B6FDD54AFB885D /* ScanPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CA27282B37E5AF934807CFC /* ScanPanel.swift */; };
+		1BBE258A5569E56B05D1CC37 /* ReceivedFilesScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14D054EF96DADC7CC0F51976 /* ReceivedFilesScreen.swift */; };
+		48370C536A94332569B29BB5 /* TransferResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98241363C77E9C4358087EF2 /* TransferResult.swift */; };
+		67EF91FEB02A398855DF5056 /* ScanStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30FA9FC80AE4EC50C685C98 /* ScanStatus.swift */; };
+		7B2F9A018E901D8BBAEBFB75 /* ScannerOverlays.swift in Sources */ = {isa = PBXBuildFile; fileRef = 551B0E5805467655F3A73015 /* ScannerOverlays.swift */; };
+		85AE3C8961644075E48875B5 /* FrameScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08324C18E8912732EFFA1FAE /* FrameScanner.swift */; };
+		8C0EAF19C4C1548033AED1BF /* DisplayFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C4AECAD11DF0DF949057DC4 /* DisplayFormat.swift */; };
+		8D395FB6B2CC54966EC015DD /* AGQRKit in Frameworks */ = {isa = PBXBuildFile; productRef = 93263DBA9351B2B46ABA7073 /* AGQRKit */; };
+		8E2D157B5E3C2E267CEAEA76 /* ScannerNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFFFAA77E05F343C4C5C3660 /* ScannerNotice.swift */; };
+		9B8BD11CB82A8DE4E6B8276A /* AirGapQRApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E8DBD66E61AFDBD40A7C421 /* AirGapQRApp.swift */; };
+		A10003DB019DA49051D8D1D9 /* ResultScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34FD824AEDEAE9537FE133DA /* ResultScreen.swift */; };
+		AA5FC22976B1062BC6A77492 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 58B7011CB394613D75B7DAE3 /* PrivacyInfo.xcprivacy */; };
+		ACEE40A28D7B3DC517D1B6FC /* ScannerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2429238FC7F5747501847BC /* ScannerScreen.swift */; };
+		C208289B4D8E1CDA07315918 /* ReceivedFilesModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41E697B2C5874A5C649BD54A /* ReceivedFilesModel.swift */; };
+		C2B96089232A13937E1472D2 /* FilmedCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F2EAEF16078E01CB26D84F5 /* FilmedCamera.swift */; };
+		E5C3F48197896355FB8E3D66 /* DiagnosticsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62759C6C6F48EA66A3BF776A /* DiagnosticsPanel.swift */; };
+		F340C3AC45BB2FF860A6770D /* CameraPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DCBA9CEA47DB5CD82958E08 /* CameraPreview.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		01DF991459C10469CB7F7678 /* CameraController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraController.swift; sourceTree = "<group>"; };
+		08324C18E8912732EFFA1FAE /* FrameScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameScanner.swift; sourceTree = "<group>"; };
+		0F2EAEF16078E01CB26D84F5 /* FilmedCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmedCamera.swift; sourceTree = "<group>"; };
+		14D054EF96DADC7CC0F51976 /* ReceivedFilesScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceivedFilesScreen.swift; sourceTree = "<group>"; };
+		1DCBA9CEA47DB5CD82958E08 /* CameraPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreview.swift; sourceTree = "<group>"; };
+		22E08DB48C81EC58104FE04E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		34FD824AEDEAE9537FE133DA /* ResultScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResultScreen.swift; sourceTree = "<group>"; };
+		41E697B2C5874A5C649BD54A /* ReceivedFilesModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceivedFilesModel.swift; sourceTree = "<group>"; };
+		551B0E5805467655F3A73015 /* ScannerOverlays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerOverlays.swift; sourceTree = "<group>"; };
+		58B7011CB394613D75B7DAE3 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		59DA29114AE21BE61FF4325A /* AirGapQR.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AirGapQR.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		62759C6C6F48EA66A3BF776A /* DiagnosticsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsPanel.swift; sourceTree = "<group>"; };
+		7CA27282B37E5AF934807CFC /* ScanPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanPanel.swift; sourceTree = "<group>"; };
+		8E8DBD66E61AFDBD40A7C421 /* AirGapQRApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirGapQRApp.swift; sourceTree = "<group>"; };
+		98241363C77E9C4358087EF2 /* TransferResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferResult.swift; sourceTree = "<group>"; };
+		996B8949885ADB8619B3EFB2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		9C4AECAD11DF0DF949057DC4 /* DisplayFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayFormat.swift; sourceTree = "<group>"; };
+		A30FA9FC80AE4EC50C685C98 /* ScanStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanStatus.swift; sourceTree = "<group>"; };
+		B303F00D4ACCDA934B901670 /* ScannerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerModel.swift; sourceTree = "<group>"; };
+		E2429238FC7F5747501847BC /* ScannerScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerScreen.swift; sourceTree = "<group>"; };
+		FFFFAA77E05F343C4C5C3660 /* ScannerNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerNotice.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4E7295B6421776317DDE421D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8D395FB6B2CC54966EC015DD /* AGQRKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		59FBB705B4885B9361A2DC2A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				59DA29114AE21BE61FF4325A /* AirGapQR.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		737206FE9BC0C187F3028544 /* AirGapQR */ = {
+			isa = PBXGroup;
+			children = (
+				8E8DBD66E61AFDBD40A7C421 /* AirGapQRApp.swift */,
+				22E08DB48C81EC58104FE04E /* Assets.xcassets */,
+				976B540C407AE47ACF180CCC /* Capture */,
+				83781CD9C0F5E71AA1B1C4CE /* Files */,
+				996B8949885ADB8619B3EFB2 /* Info.plist */,
+				58B7011CB394613D75B7DAE3 /* PrivacyInfo.xcprivacy */,
+				88CFFC6F8EE235CE772AB975 /* Scanner */,
+			);
+			path = AirGapQR;
+			sourceTree = "<group>";
+		};
+		83781CD9C0F5E71AA1B1C4CE /* Files */ = {
+			isa = PBXGroup;
+			children = (
+				41E697B2C5874A5C649BD54A /* ReceivedFilesModel.swift */,
+				14D054EF96DADC7CC0F51976 /* ReceivedFilesScreen.swift */,
+				34FD824AEDEAE9537FE133DA /* ResultScreen.swift */,
+				98241363C77E9C4358087EF2 /* TransferResult.swift */,
+			);
+			path = Files;
+			sourceTree = "<group>";
+		};
+		88CFFC6F8EE235CE772AB975 /* Scanner */ = {
+			isa = PBXGroup;
+			children = (
+				62759C6C6F48EA66A3BF776A /* DiagnosticsPanel.swift */,
+				9C4AECAD11DF0DF949057DC4 /* DisplayFormat.swift */,
+				7CA27282B37E5AF934807CFC /* ScanPanel.swift */,
+				A30FA9FC80AE4EC50C685C98 /* ScanStatus.swift */,
+				B303F00D4ACCDA934B901670 /* ScannerModel.swift */,
+				FFFFAA77E05F343C4C5C3660 /* ScannerNotice.swift */,
+				551B0E5805467655F3A73015 /* ScannerOverlays.swift */,
+				E2429238FC7F5747501847BC /* ScannerScreen.swift */,
+			);
+			path = Scanner;
+			sourceTree = "<group>";
+		};
+		976B540C407AE47ACF180CCC /* Capture */ = {
+			isa = PBXGroup;
+			children = (
+				01DF991459C10469CB7F7678 /* CameraController.swift */,
+				1DCBA9CEA47DB5CD82958E08 /* CameraPreview.swift */,
+				0F2EAEF16078E01CB26D84F5 /* FilmedCamera.swift */,
+				08324C18E8912732EFFA1FAE /* FrameScanner.swift */,
+			);
+			path = Capture;
+			sourceTree = "<group>";
+		};
+		BF6C860FAC93D06CD59B9BBA = {
+			isa = PBXGroup;
+			children = (
+				737206FE9BC0C187F3028544 /* AirGapQR */,
+				59FBB705B4885B9361A2DC2A /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		E3222938B0463352886A11F0 /* AirGapQR */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0C8F802A52FAAC0B935420AF /* Build configuration list for PBXNativeTarget "AirGapQR" */;
+			buildPhases = (
+				46EB21E2877EBC451E74B6CB /* Sources */,
+				4E7295B6421776317DDE421D /* Frameworks */,
+				5A15974D651E9726DD9B1ED2 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AirGapQR;
+			packageProductDependencies = (
+				93263DBA9351B2B46ABA7073 /* AGQRKit */,
+			);
+			productName = AirGapQR;
+			productReference = 59DA29114AE21BE61FF4325A /* AirGapQR.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		D2C34F90ED48FFBCC3C85FF6 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					E3222938B0463352886A11F0 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 017DC909DD01629523B87AAC /* Build configuration list for PBXProject "AirGapQR" */;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = BF6C860FAC93D06CD59B9BBA;
+			packageReferences = (
+				30199B5B81BA4973A2212C55 /* XCLocalSwiftPackageReference "AGQRKit" */,
+			);
+			productRefGroup = 59FBB705B4885B9361A2DC2A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E3222938B0463352886A11F0 /* AirGapQR */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		5A15974D651E9726DD9B1ED2 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0EE09D9676B7EB3FEE08E0A5 /* Assets.xcassets in Resources */,
+				AA5FC22976B1062BC6A77492 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		46EB21E2877EBC451E74B6CB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9B8BD11CB82A8DE4E6B8276A /* AirGapQRApp.swift in Sources */,
+				0CFA9A6E54CF7611CBE8437D /* CameraController.swift in Sources */,
+				F340C3AC45BB2FF860A6770D /* CameraPreview.swift in Sources */,
+				C2B96089232A13937E1472D2 /* FilmedCamera.swift in Sources */,
+				85AE3C8961644075E48875B5 /* FrameScanner.swift in Sources */,
+				C208289B4D8E1CDA07315918 /* ReceivedFilesModel.swift in Sources */,
+				1BBE258A5569E56B05D1CC37 /* ReceivedFilesScreen.swift in Sources */,
+				A10003DB019DA49051D8D1D9 /* ResultScreen.swift in Sources */,
+				48370C536A94332569B29BB5 /* TransferResult.swift in Sources */,
+				E5C3F48197896355FB8E3D66 /* DiagnosticsPanel.swift in Sources */,
+				8C0EAF19C4C1548033AED1BF /* DisplayFormat.swift in Sources */,
+				1284A9ED73B6FDD54AFB885D /* ScanPanel.swift in Sources */,
+				67EF91FEB02A398855DF5056 /* ScanStatus.swift in Sources */,
+				02D2D27FECD24DD81DB93EBF /* ScannerModel.swift in Sources */,
+				8E2D157B5E3C2E267CEAEA76 /* ScannerNotice.swift in Sources */,
+				7B2F9A018E901D8BBAEBFB75 /* ScannerOverlays.swift in Sources */,
+				ACEE40A28D7B3DC517D1B6FC /* ScannerScreen.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		7EC3F5B5041CE4D2814E86E6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		B62C3CE657BF13D066ABA360 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AirGapQR/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "AirGap QR";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "AirGap QR uses the camera to read the animated QR code that carries your file. Nothing leaves the phone.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.AirGapQR;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		BCA38E8FB4DA2111E4F7EB1D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		F985EA924F34B2A4860862AA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AirGapQR/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "AirGap QR";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "AirGap QR uses the camera to read the animated QR code that carries your file. Nothing leaves the phone.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.AirGapQR;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		017DC909DD01629523B87AAC /* Build configuration list for PBXProject "AirGapQR" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BCA38E8FB4DA2111E4F7EB1D /* Debug */,
+				7EC3F5B5041CE4D2814E86E6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0C8F802A52FAAC0B935420AF /* Build configuration list for PBXNativeTarget "AirGapQR" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B62C3CE657BF13D066ABA360 /* Debug */,
+				F985EA924F34B2A4860862AA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		30199B5B81BA4973A2212C55 /* XCLocalSwiftPackageReference "AGQRKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = AGQRKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		93263DBA9351B2B46ABA7073 /* AGQRKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 30199B5B81BA4973A2212C55 /* XCLocalSwiftPackageReference "AGQRKit" */;
+			productName = AGQRKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = D2C34F90ED48FFBCC3C85FF6 /* Project object */;
+}
