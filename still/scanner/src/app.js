@@ -343,12 +343,7 @@ async function readPhotos(files) {
     showFound(null);
     render();
     try {
-      let photo = await readOne(file);
-      // A screenshot is always good enough. If it does not fit what has been read so far, that is of no use.
-      if (photo && photo.kind === 'PNG' && ['seen', 'poor'].includes(photo.state) && photo.scale >= 1 && state.progress) {
-        startOver();
-        photo = await readOne(file);
-      }
+      const photo = await readOne(file);
       if (!photo) return;
       opened++;
       kind = photo.kind;

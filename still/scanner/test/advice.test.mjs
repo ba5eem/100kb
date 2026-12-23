@@ -47,6 +47,9 @@ test('when the signal does not rise any more, the tips fit what is wrong', () =>
   assert.deepEqual(tips({ scale: 7, light: { red: 0.5, green: 0.5, blue: 0.5 } }), ['Too much light', 'Or show less']);
   assert.deepEqual(tips({ scale: 7, classIndex: 3 }), ['Turn', 'Or show less']);
   assert.deepEqual(tips({ scale: 7, classIndex: 4 }), ['Turn'], 'it is one of the easier ones already');
+  const refused = (classIndex) => new Advisor().advise(view({ refused: 12, classIndex }), 0).tips.join(' ');
+  for (const classIndex of [undefined, 0, 3]) assert.match(refused(classIndex), /show less/);
+  assert.doesNotMatch(refused(4), /show less/);
 });
 
 test('another distance beats holding still while the signal is far from complete', () => {
@@ -99,6 +102,10 @@ test('at a limit the advice does not change back and forth', () => {
   assert.equal(advisor.advise(view({ scale: 4.5 }), 40).kind, 'reading');
   assert.equal(advisor.advise(view({ scale: 4.1 }), 50).kind, 'reading');
   // the lists of tips do not either
+  const lit = new Advisor();
+  const first = [0.44, 0.46, 0.44, 0.46, 0.445].map((green, i) => lit.advise(view({ sinceRise: 12, light: { ...WHITE, green } }), 5 * i).tips.some((tip) => /^Too much light/.test(tip)));
+  assert.deepEqual(first, [false, true, true, true, true]);
+  assert.ok(!lit.advise(view({ sinceRise: 12, light: { ...WHITE, green: 0.41 } }), 40).tips.some((tip) => /^Too much light/.test(tip)));
   for (const [limit, changes] of [[6, { sinceRise: 12 }], [5, { sinceRise: 12 }], [6, { count: 4, signal: 0.5 }]]) {
     const other = new Advisor();
     const words = [-0.05, 0.05, -0.02, 0.1].map((step, i) => JSON.stringify(other.advise(view({ ...changes, scale: limit + step }), 5 * i)));

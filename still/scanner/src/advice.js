@@ -43,6 +43,7 @@ export const LIMITS = {
   blueContrastNoMore: 0.55,
   /** Mean light of the picture in a photo, see light.js. Usual is 0.2 to 0.3. Above this, its lightest steps have run together. */
   bright: 0.45,
+  brightNoMore: 0.42,
   /** Photos added without a rise of the signal, or refused in a row. */
   stuckAfter: 10,
   /** Every advice stays for at least so many seconds, so that it can be read. */
@@ -96,29 +97,28 @@ const BRIGHT_SCREEN = 'Turn the other screen to full brightness, and so that no 
 const LESS_DATA = 'Or show less there: a file of up to 32 KB is much easier to read.';
 /** Pictures of this class and those after it hold no more than that. */
 export const EASY = 4;
+const lessData = (classIndex) => (classIndex >= EASY ? [] : [LESS_DATA]);
 
 /**
  * What a person can do about a signal that does not rise any more, or too slowly, the most helpful first.
  * @param {View} view
- * @param {{large: boolean, tiny: boolean}} isBelow  these limits
+ * @param {{isLarge: boolean, isTiny: boolean, isTooBright: boolean}} looks  the picture in the photos, see LIMITS
  */
-function remedies({ signal, light, classIndex }, isBelow) {
-  const isTooBright = !!light && Math.max(light.red, light.green, light.blue) > LIMITS.bright;
+function remedies({ signal, classIndex }, { isLarge, isTiny, isTooBright }) {
   const tips = [];
   // The camera makes up for dark surroundings, however bright the screen is.
   if (isTooBright) tips.push('Too much light arrives. Switch on a lamp, or let the other screen fill the view.');
-  if (isBelow.large) tips.push(BEST_DISTANCE);
+  if (!isLarge) tips.push(BEST_DISTANCE);
   if (signal < LIMITS.faint) tips.push(STEADY);
   if (!isTooBright) tips.push(BRIGHT_SCREEN);
-  if (isBelow.tiny) tips.push('Use a larger screen for the picture, such as a tablet or a computer.');
-  if (!(classIndex >= EASY)) tips.push(LESS_DATA);
-  return tips;
+  if (isTiny) tips.push('Use a larger screen for the picture, such as a tablet or a computer.');
+  return [...tips, ...lessData(classIndex)];
 }
 
 export class Advisor {
   #shown = null;
   #since = 0;
-  #is = { small: false, large: false, tiny: false, blurred: false, blueLight: false, blueContrast: false };
+  #is = { small: false, large: false, tiny: false, blurred: false, blueLight: false, blueContrast: false, bright: false };
 
   /**
    * @param {View} view
@@ -145,9 +145,14 @@ export class Advisor {
     return this.#is[name];
   }
 
+  #isAbove(name, value) {
+    this.#is[name] = value > LIMITS[this.#is[name] ? `${name}NoMore` : name];
+    return this.#is[name];
+  }
+
   /** @param {number} comingFor  for how many seconds the person has been asked to come closer */
   #choose(view, comingFor) {
-    const { isPaused, isStarting, hasFailed, missingFor, scale, sharpness, light, refused, count, signal, sinceRise, nearest, zoom } = view;
+    const { isPaused, isStarting, hasFailed, missingFor, scale, sharpness, light, refused, count, signal, sinceRise, classIndex, nearest, zoom } = view;
     if (isPaused) {
       return {
         kind: 'paused',
@@ -186,23 +191,29 @@ export class Advisor {
       };
     }
     if (light && light.red > 0.01 && this.#isBelow('blueLight', light.blue / light.red)) return NIGHT;
-    if (refused >= LIMITS.stuckAfter) return REFUSED;
+    if (refused >= LIMITS.stuckAfter) {
+      const tips = [STEADY, 'Move back until the picture looks sharp.', BRIGHT_SCREEN, ...lessData(classIndex)];
+      return { kind: 'stuck', title: 'The picture cannot be read yet', tips };
+    }
     if (sharpness) {
       const { red, green, blue } = sharpness;
       if (this.#isBelow('blurred', Math.max(red, green, blue))) return BLURRED;
       if (this.#isBelow('blueContrast', blue / Math.max(Math.min(red, green), 0.01))) return NIGHT;
     }
     if (refused >= LIMITS.refused) return BLURRED;
-    const isBelow = { large: this.#isBelow('large', scale), tiny: this.#isBelow('tiny', scale) };
-    if (sinceRise >= LIMITS.stuckAfter) return { kind: 'stuck', title: 'The signal has stopped rising', tips: remedies(view, isBelow) };
+    const looks = {
+      isLarge: !this.#isBelow('large', scale),
+      isTiny: this.#isBelow('tiny', scale),
+      isTooBright: this.#isAbove('bright', light ? Math.max(light.red, light.green, light.blue) : 0),
+    };
+    if (sinceRise >= LIMITS.stuckAfter) return { kind: 'stuck', title: 'The signal has stopped rising', tips: remedies(view, looks) };
     const isSlow = signal > 0 && LIMITS.slow.some(({ after, share }) => count >= after && signal < share);
-    if (isSlow && count >= LIMITS.slowForLong) return { kind: 'stuck', title: 'The signal rises slowly', tips: remedies(view, isBelow) };
-    if (isSlow && isBelow.large) return { kind: 'distance', title: 'Find the best distance', detail: BEST_DISTANCE };
+    if (isSlow && count >= LIMITS.slowForLong) return { kind: 'stuck', title: 'The signal rises slowly', tips: remedies(view, looks) };
+    if (isSlow && !looks.isLarge) return { kind: 'distance', title: 'Find the best distance', detail: BEST_DISTANCE };
     return { kind: 'reading', title: 'Hold still', detail: 'The picture is being read. Every photo adds to the signal.' };
   }
 }
 
-const REFUSED = { kind: 'stuck', title: 'The picture cannot be read yet', tips: [STEADY, 'Move back until the picture looks sharp.', BRIGHT_SCREEN, LESS_DATA] };
 export const NIGHT = {
   kind: 'night',
   title: 'Turn off night mode',
