@@ -1,8 +1,9 @@
-# The scanner page in Safari on an iPhone of the iOS Simulator: it receives a file from a stand-in for the camera,
-# and from recordings like those an iPhone makes. This needs a Mac, so it runs on macOS runners.
+# Both pages in Safari on an iPhone of the iOS Simulator. The scanner page receives a file from a stand-in for the
+# camera, from recordings like those an iPhone makes, and from the phone's recording of its own screen while that
+# showed the sender page. This needs a Mac, so it runs on macOS runners.
 #
 # They are free on a public repository and dear on a private one, where this workflow does nothing. It only runs
-# when the page or the check changes, and a newer push cancels an older run.
+# when a page or the check changes, and a newer push cancels an older run.
 # It reacts to `push`, not `pull_request`: a pull request's path filter looks at everything the pull request
 # has changed so far, so every later push would run it again.
 
@@ -14,8 +15,7 @@ on:
     branches: ["**"] # a pushed tag would run this whatever has changed
     paths:
       - "scanner/**"
-      - "sender/src/core/**"
-      - "sender/src/qr.js"
+      - "sender/**"
       - "tools/one-file-page.mjs"
       - "tools/sim/film-to-mov.swift"
       - "tools/sim/safari-check.mjs"

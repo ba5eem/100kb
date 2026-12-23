@@ -1,5 +1,6 @@
 // Opens the scanner page in Safari on an iPhone of the iOS Simulator and has it receive files: from a camera (a
-// canvas that plays the codes, for the Simulator has no camera) and from recordings like those of the Camera app.
+// canvas that plays the codes, for the Simulator has no camera), from recordings like those of the Camera app, and
+// from what the phone has recorded of its own screen while it showed the sender page.
 // What happens in the page is in safari-probe.js. Needs macOS with Xcode.
 //
 //   node tools/sim/safari-check.mjs [--ios 26] [--shot DIR] [RECORDING.mov…]     each a film of the 100 KiB sample
@@ -8,9 +9,10 @@
 // The page is served from this machine under http://127.0.0.1, which Safari treats like https.
 
 import { build } from 'esbuild';
-import { execFile } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -22,7 +24,8 @@ const shots = option('shot');
 const iosWanted = option('ios');
 if (shots) mkdirSync(shots, { recursive: true });
 const clips = new Map(argv.map((path) => [`/${basename(path)}`, path]));
-const LIMIT_MS = 9 * 60 * 1000; // for everything the page does
+const LIMIT_SECONDS = 9 * 60; // for everything the scanner page does
+const RECORD_SECONDS = 15; // of the sender page: twice what the sample takes
 
 const run = promisify(execFile);
 const simctl = (seconds, ...args) => run('xcrun', ['simctl', ...args], { timeout: seconds * 1000, maxBuffer: 1 << 26 });
@@ -41,13 +44,17 @@ async function findPhone() {
 }
 
 const { outputFiles } = await build({ entryPoints: [join(root, 'tools', 'sim', 'safari-probe.js')], bundle: true, format: 'iife', write: false, target: 'safari16.4' });
-const html = readFileSync(join(root, 'scanner', 'dist', 'agqr-scanner.html'), 'utf8').replace('<body>', () => `<body><script>${outputFiles[0].text}</script>`);
+const withScript = (page, script) => readFileSync(join(root, page, 'dist', `agqr-${page}.html`), 'utf8').replace('<body>', () => `<body><script>${script}</script>`);
+const pages = new Map([
+  ['/', withScript('scanner', outputFiles[0].text)],
+  ['/sender', withScript('sender', `setTimeout(() => fetch('/tell', { method: 'POST', body: JSON.stringify({ what: 'sender', ...agqrSender.info() }) }), 5000);`)],
+]);
+const asked = new Set(); // which of them Safari has asked for
 
 const phone = await findPhone();
 console.log(`${phone.name} with iOS ${phone.major}.${phone.minor}`);
-let opened = false;
-let end;
-const over = new Promise((resolve) => (end = resolve));
+
+const told = new Map(); // what the pages have said, by its kind
 
 const server = createServer(async (request, response) => {
   if (request.method === 'POST') {
@@ -56,16 +63,18 @@ const server = createServer(async (request, response) => {
     const { what, ...facts } = JSON.parse(body);
     if (what === 'shot') {
       if (shots) await simctl(30, 'io', phone.udid, 'screenshot', join(shots, `${facts.name}.png`)).catch((error) => console.log(`no screenshot: ${error.message}`));
+    } else if (what === 'diary') {
+      for (const line of facts.lines) console.log(`       ${line}`);
     } else if (what === 'check') {
       console.log(`${facts.ok ? 'ok  ' : 'FAIL'} ${facts.name}  ${JSON.stringify(facts.details)}`);
     } else {
       console.log(`${what}: ${JSON.stringify(facts)}`);
     }
     response.end();
-    if (what === 'end') end(facts.failures);
-  } else if (request.url === '/') {
-    opened = true;
-    response.setHeader('content-type', 'text/html; charset=utf-8').end(html);
+    told.set(what, facts);
+  } else if (pages.has(request.url)) {
+    asked.add(request.url);
+    response.setHeader('content-type', 'text/html; charset=utf-8').end(pages.get(request.url));
   } else if (request.url === '/clips') {
     response.setHeader('content-type', 'application/json').end(JSON.stringify([...clips.keys()]));
   } else if (clips.has(decodeURI(request.url))) {
@@ -75,7 +84,38 @@ const server = createServer(async (request, response) => {
   }
 }).listen(0, '127.0.0.1');
 await new Promise((ready) => server.once('listening', ready));
-const url = `http://127.0.0.1:${server.address().port}/`;
+const url = `http://127.0.0.1:${server.address().port}`;
+
+/** Resolves with what a page tells, or fails. */
+async function wait(what, seconds) {
+  for (let i = 0; i < seconds * 4 && !told.has(what); i++) await pause(250);
+  if (!told.has(what)) throw new Error(`the page has not told "${what}" after ${seconds} s`);
+  return told.get(what);
+}
+
+/** Opens a page in Safari. The first call can fail while a new device is still settling in. */
+async function open(path) {
+  for (let attempt = 1; !asked.has(path); attempt++) {
+    if (attempt > 8) throw new Error(`Safari does not open ${path}`);
+    await simctl(45, 'openurl', phone.udid, url + path).catch((error) => console.log(`openurl: ${String(error.stderr || error.message).trim()}`));
+    for (let i = 0; i < 40 && !asked.has(path); i++) await pause(500);
+  }
+}
+
+/** The phone shows the sender page and records its own screen: what a person can do who has no second one. */
+async function recordItself() {
+  await open('/sender');
+  await wait('sender', 60);
+  if (shots) await simctl(30, 'io', phone.udid, 'screenshot', join(shots, 'sender.png')).catch(() => {});
+  const clip = join(mkdtempSync(join(tmpdir(), 'agqr-safari-')), 'screen.mov');
+  const recorder = spawn('xcrun', ['simctl', 'io', phone.udid, 'recordVideo', '--codec=h264', '--force', clip], { stdio: 'inherit' });
+  const ended = new Promise((resolve) => recorder.on('close', resolve).on('error', resolve));
+  await pause(RECORD_SECONDS * 1000);
+  recorder.kill('SIGINT'); // the way to end it
+  await Promise.race([ended, pause(30000)]);
+  if (!existsSync(clip)) throw new Error('the Simulator has not recorded its screen');
+  clips.set('/screen.mov', clip);
+}
 
 let failures = 1;
 try {
@@ -86,14 +126,9 @@ try {
     if (attempt === 3) throw new Error('the Simulator does not start');
     await simctl(60, 'shutdown', phone.udid).catch(() => {});
   }
-  // The first call can fail while a new device is still settling in.
-  for (let attempt = 1; !opened; attempt++) {
-    if (attempt > 8) throw new Error('Safari does not open the page');
-    await simctl(45, 'openurl', phone.udid, url).catch((error) => console.log(`openurl: ${String(error.stderr || error.message).trim()}`));
-    for (let i = 0; i < 40 && !opened; i++) await pause(500);
-  }
-  failures = await Promise.race([over, pause(LIMIT_MS).then(() => 'late')]);
-  if (failures === 'late') throw new Error(`the page has not finished after ${LIMIT_MS / 60000} minutes`);
+  await recordItself();
+  await open('/');
+  ({ failures } = await wait('end', LIMIT_SECONDS));
 } catch (error) {
   console.log(`FAILED: ${error.message}`);
   if (shots) await simctl(30, 'io', phone.udid, 'screenshot', join(shots, 'failed.png')).catch(() => {});

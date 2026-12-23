@@ -87,6 +87,34 @@ class Scene {
   }
 }
 
+/**
+ * A diary of the page's <video>, for the log: what Safari does with it is most of what can go wrong here. The pump
+ * may stop and start a recording many times, so that is only counted.
+ */
+const diary = [];
+let pauses = 0;
+
+function note(what) {
+  const video = $('video');
+  const { frames, polling, pictures } = report();
+  const read = Object.entries(pictures).filter(([, count]) => count).map(([sight, count]) => `${count} ${sight}`);
+  const is = [video.paused && 'paused', video.seeking && 'seeking', video.ended && 'ended', polling && 'polling'].filter(Boolean);
+  diary.push(`${(performance.now() / 1000).toFixed(2)} ${what}: at ${video.currentTime.toFixed(2)}, ready ${video.readyState}, ${is.join(' ') || 'playing'}, ${pauses} pauses, ${frames} looks: ${read.join(', ')}`);
+}
+
+function keepDiary() {
+  for (const type of ['loadedmetadata', 'loadeddata', 'canplay', 'waiting', 'stalled', 'suspend', 'seeking', 'seeked', 'ended', 'error', 'emptied']) {
+    $('video').addEventListener(type, () => note(type));
+  }
+  $('video').addEventListener('pause', () => pauses++);
+  setInterval(() => report().phase === 'scanning' && note('-'), 1000);
+}
+
+async function tellDiary() {
+  const lines = diary.splice(0);
+  await tell('diary', { lines: lines.length > 90 ? [...lines.slice(0, 60), `… ${lines.length - 90} more …`, ...lines.slice(-30)] : lines });
+}
+
 let failures = 0;
 
 async function check(name, ok, details) {
@@ -102,12 +130,14 @@ async function receives(label, expected, seconds) {
   const intact = file && !file.missing && file.sha256 === expected && toHex(sha256(new Uint8Array(file.bytes))) === expected;
   const { error, pictures, readMs, pixelsPerModule, video, camera, recording } = report();
   await check(label, intact, { took, page: intact ? '' : says(), error, pictures, readMs, pixelsPerModule, video, camera, recording });
+  await tellDiary();
   await tell('shot', { name: label.replace(/\W+/g, '-') });
   return intact;
 }
 
 async function main() {
   await until(() => window.agqrScanner, 20);
+  keepDiary();
   await tell('facts', {
     browser: navigator.userAgent,
     page: `${innerWidth}x${innerHeight} at ${devicePixelRatio}`,
@@ -132,7 +162,8 @@ async function main() {
 
   // A camera that sees the 100 KiB sample.
   let scene = new Scene('sample-100KiB.bin', randomBytes(2026, 102400));
-  navigator.mediaDevices.getUserMedia = () => scene.film();
+  // On the prototype: Safari may make navigator.mediaDevices anew, without what was changed in it.
+  MediaDevices.prototype.getUserMedia = () => scene.film();
   $('camera').click();
   await until(() => report().progress && report().progress.rank > 15, 30);
   await tell('shot', { name: 'receiving' });
