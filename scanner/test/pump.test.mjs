@@ -141,27 +141,136 @@ function clock(t) {
   return (ms) => (now += ms);
 }
 
-test('goes on without frame callbacks when the browser stops sending them', (t) => {
+/** Stands in for the browser's repainting. Calling it is one repaint; `wanted` says how many callbacks wait for the next. */
+function repaints() {
+  let callbacks = new Map();
+  let id = 0;
+  globalThis.requestAnimationFrame = (callback) => callbacks.set(++id, callback) && id;
+  globalThis.cancelAnimationFrame = (which) => callbacks.delete(which);
+  const repaint = () => {
+    const due = callbacks;
+    callbacks = new Map();
+    for (const callback of due.values()) callback();
+  };
+  return Object.defineProperty(repaint, 'wanted', { get: () => callbacks.size });
+}
+
+function wait(pump, pass, ms) {
+  for (let i = 0; i < ms; i += 200) {
+    pass(200);
+    pump.watch();
+  }
+}
+
+test('looks by itself while the browser announces no pictures, and only then', (t) => {
   const pass = clock(t);
-  let frames = [];
-  globalThis.requestAnimationFrame = (callback) => frames.push(callback);
+  const repaint = repaints();
   const video = new FakeVideo(1080, 1080);
   const { pump, sent } = pumpOf(video);
   pump.start();
   video.showFrame();
-  for (let i = 0; i < 6; i++) {
-    pass(200);
-    pump.watch();
-  }
-  assert.equal(frames.length, 1);
-  const [first] = frames;
-  frames = [];
-  first();
+  pump.answered(sent[0].id, true);
+  wait(pump, pass, 1000);
+  assert.equal(repaint.wanted, 0);
+  wait(pump, pass, 200);
+  assert.equal(repaint.wanted, 1);
+  brightness++;
+  repaint();
   assert.equal(sent.length, 2);
-  assert.equal(frames.length, 1, 'and asks for the next one');
+  assert.equal(repaint.wanted, 1, 'and goes on');
+  assert.equal(video.waiting.length, 1, 'while it still listens');
   video.showFrame();
-  assert.equal(sent.length, 2, 'a callback that comes after all does not start a second round');
-  assert.equal(frames.length, 1);
+  assert.equal(sent.length, 3);
+  assert.equal(repaint.wanted, 0, 'the announcements are back');
+  video.showFrame();
+  assert.equal(video.waiting.length, 1);
+  pump.stop();
+});
+
+test('works in a browser that never announces pictures', (t) => {
+  clock(t);
+  const repaint = repaints();
+  const { pump, sent } = pumpOf(new FakeVideo(1080, 1080, { callbacks: false }));
+  pump.start();
+  repaint();
+  assert.equal(sent.length, 1);
+  assert.equal(repaint.wanted, 1);
+  pump.stop();
+  repaint();
+  assert.equal(sent.length, 1);
+  assert.equal(repaint.wanted, 0);
+});
+
+test('a picture that is still the same is not read again', (t) => {
+  clock(t);
+  const repaint = repaints();
+  const video = new FakeVideo(1080, 1080, { callbacks: false });
+  const { pump, sent } = pumpOf(video, { isRecording: true });
+  brightness = 1;
+  pump.start();
+  for (let i = 0; i < 5; i++) repaint();
+  assert.equal(sent.length, 1);
+  assert.equal(video.paused, false, 'so the recording need not wait for the reader');
+  brightness = 2;
+  repaint();
+  assert.equal(sent.length, 2);
+  pump.stop();
+});
+
+test('a recording that is still loading, or waits for the reader, has not fallen silent', (t) => {
+  const pass = clock(t);
+  const repaint = repaints();
+  const video = new FakeVideo(1080, 1080);
+  video.readyState = 1;
+  const { pump, sent } = pumpOf(video, { isRecording: true });
+  pump.start();
+  wait(pump, pass, 3000);
+  assert.equal(repaint.wanted, 0);
+  video.readyState = 4;
+  video.showFrame();
+  video.showFrame();
+  assert.equal(pump.held, true);
+  wait(pump, pass, 3000);
+  assert.equal(repaint.wanted, 0);
+  for (const { id } of sent) pump.answered(id, true);
+  wait(pump, pass, 1200);
+  assert.equal(repaint.wanted, 1);
+  pump.stop();
+});
+
+test('knows for how long the reader has not answered', (t) => {
+  const pass = clock(t);
+  const video = new FakeVideo(1080, 1080);
+  const { pump, sent } = pumpOf(video);
+  pump.start();
+  assert.equal(pump.unansweredFor, 0);
+  video.showFrame();
+  pass(400);
+  video.showFrame();
+  pass(100);
+  assert.equal(pump.unansweredFor, 0.5);
+  pump.answered(sent[0].id, false);
+  assert.equal(pump.unansweredFor, 0.1);
+  pass(60000);
+  pump.watch(); // the page was in the background
+  assert.equal(pump.unansweredFor, 0);
+  pump.answered(sent[1].id, false);
+  pass(500);
+  assert.equal(pump.unansweredFor, 0);
+  pump.stop();
+});
+
+test('a recording that has come to its end is not started again', () => {
+  const video = new FakeVideo(1080, 1080);
+  const { pump, sent } = pumpOf(video, { isRecording: true });
+  pump.start();
+  video.showFrame();
+  video.showFrame();
+  assert.equal(video.paused, true);
+  video.ended = true;
+  for (const { id } of sent) pump.answered(id, true);
+  assert.equal(video.paused, true, 'play() would begin at the start');
+  assert.equal(pump.held, false);
   pump.stop();
 });
 
@@ -182,6 +291,25 @@ test('notices a camera that keeps sending the same picture', (t) => {
   assert.equal(show(true), 0);
   for (let i = 1; i <= 6; i++) assert.equal(show(false), i / 2);
   assert.equal(show(true), 0);
+  pump.stop();
+});
+
+test('while the reader is busy, nothing is said against the camera', (t) => {
+  const pass = clock(t);
+  const video = new FakeVideo(1080, 1080);
+  const { pump, sent } = pumpOf(video);
+  pump.start();
+  video.showFrame();
+  video.showFrame();
+  for (let i = 0; i < 10; i++) {
+    pass(500);
+    video.showFrame();
+    assert.equal(pump.watch(), 0);
+  }
+  assert.equal(pump.unansweredFor, 5);
+  pump.answered(sent[0].id, true);
+  pass(500);
+  assert.equal(pump.watch(), 0.5);
   pump.stop();
 });
 

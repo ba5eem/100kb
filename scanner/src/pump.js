@@ -18,8 +18,8 @@ const FINDER_SHARE = 0.65;
 /** So many pictures in a row without a code that can be read, and the pump looks at another part of the picture. */
 const MISSES_BEFORE_MOVING = 5;
 
-/** After this long without a frame callback, the browser is not going to send any. */
-const CALLBACKS_LATE_MS = 1000;
+/** When the browser has announced no picture for this long, the pump looks at the video by itself. */
+const SILENT_MS = 1000;
 /** watch() is called more often than this, unless the page was in the background, where everything stands still. */
 const ASLEEP_MS = 1000;
 
@@ -80,7 +80,7 @@ export class FramePump {
     this.context = this.canvas.getContext('2d', { alpha: false, willReadFrequently: true });
     this.area = 0;
     this.misses = 0; // pictures in a row that could not be read
-    this.waiting = new Map(); // id of a picture -> which area it shows
+    this.waiting = new Map(); // id of a picture -> which area it shows, and when it was sent
     this.held = false; // the recording stands still until the reader catches up
     this.frames = 0; // pictures the video has shown
     this.grabMs = 0; // recent average time to copy one picture out of the video
@@ -90,8 +90,9 @@ export class FramePump {
     this.movedAt = 0; // when things last went on: a new picture, an answer
     this.frameAt = 0; // when the browser last announced a picture
     this.watchedAt = 0;
-    this.byFrame = typeof video.requestVideoFrameCallback === 'function';
-    this.turn = 0; // only the latest request for a frame counts
+    this.listening = false; // the browser has been asked to announce the next picture
+    this.polling = false; // the pump looks at every repaint of the page, because no announcements come
+    this.repaint = 0;
     this.running = false;
   }
 
@@ -99,22 +100,31 @@ export class FramePump {
     this.running = true;
     this.allIsWell();
     this.watchedAt = performance.now();
-    this.schedule();
+    if (typeof this.video.requestVideoFrameCallback === 'function') this.listen();
+    else this.poll(true);
   }
 
   stop() {
     this.running = false;
     this.held = false;
+    this.poll(false);
   }
 
-  /** Forgets how long nothing has moved: there was a reason for it. */
+  /** Forgets how long nothing has moved or been answered: there was a reason for it. */
   allIsWell() {
     this.movedAt = this.frameAt = performance.now();
+    for (const picture of this.waiting.values()) picture.at = this.movedAt;
   }
 
   /** The camera works, but it sees nothing at all, for example because it lies on the table. */
   get isDark() {
-    return this.sawDark && this.byFrame;
+    return this.sawDark && !this.polling;
+  }
+
+  /** For how many seconds the reader has owed an answer. */
+  get unansweredFor() {
+    const [oldest] = this.waiting.values();
+    return oldest ? (performance.now() - oldest.at) / 1000 : 0;
   }
 
   /** Call a few times a second. Returns for how many seconds nothing has moved. A black picture counts as nothing. */
@@ -123,29 +133,45 @@ export class FramePump {
     const wasAsleep = now - this.watchedAt > ASLEEP_MS;
     this.watchedAt = now;
     if (wasAsleep) this.allIsWell();
-    if (this.held) this.frameAt = now;
-    if (this.byFrame && now - this.frameAt > CALLBACKS_LATE_MS) {
-      this.byFrame = false; // from now on it sees some pictures twice, which does no harm
-      this.schedule();
-    }
+    // There is nothing to announce while a recording waits for the reader, or before the first picture has loaded.
+    if (this.held || this.video.readyState < 2) this.frameAt = now;
+    if (now - this.frameAt > SILENT_MS) this.poll(true);
+    // While the reader has all it can take, no picture is looked at, and so it cannot be said whether they move.
+    if (this.waiting.size >= WAITING_LIMIT) this.movedAt = now;
     return (now - this.movedAt) / 1000;
   }
 
-  schedule() {
-    const turn = ++this.turn;
-    const next = () => turn === this.turn && this.tick();
-    if (this.byFrame) this.video.requestVideoFrameCallback(next);
-    else requestAnimationFrame(next);
+  /** Has the browser announce every picture of the video. */
+  listen() {
+    if (this.listening) return;
+    this.listening = true;
+    this.video.requestVideoFrameCallback(() => {
+      this.listening = false;
+      if (!this.running) return;
+      this.listen(); // first: Safari holds on to the frame being drawn only while the next one has been asked for
+      this.poll(false);
+      this.frameAt = performance.now();
+      this.look();
+    });
   }
 
-  tick() {
-    if (!this.running) return;
-    this.schedule(); // first: Safari holds on to the frame being drawn only while the next one has been asked for
+  /** Looks at the video whenever the page is painted, or stops doing so. */
+  poll(on) {
+    if (on === this.polling) return;
+    this.polling = on;
+    const next = () => {
+      this.repaint = requestAnimationFrame(next);
+      this.look();
+    };
+    if (on) this.repaint = requestAnimationFrame(next);
+    else cancelAnimationFrame(this.repaint);
+  }
+
+  look() {
     const { videoWidth, videoHeight } = this.video;
     if (!videoWidth || !videoHeight) return;
     this.frames++;
-    this.frameAt = performance.now();
-    if (this.resume && this.video.currentTime !== this.lastTime) this.movedAt = this.frameAt;
+    if (this.resume && this.video.currentTime !== this.lastTime) this.movedAt = performance.now();
     this.lastTime = this.video.currentTime;
     this.show(this.areas[0](videoWidth, videoHeight));
     if (this.waiting.size >= (this.resume ? WAITING_LIMIT_OF_RECORDING : WAITING_LIMIT)) return;
@@ -173,18 +199,19 @@ export class FramePump {
     const now = performance.now();
     this.grabMs = this.grabMs ? this.grabMs * 0.9 + (now - started) * 0.1 : now - started;
     const { print, isDark } = sample(pixels);
-    if (print !== this.lastPrint && !isDark) this.movedAt = now;
+    if (print === this.lastPrint) return; // the same picture, or still nothing
+    if (!isDark) this.movedAt = now;
     this.lastPrint = print;
     this.sawDark = isDark;
     const id = nextId++;
-    this.waiting.set(id, this.area);
+    this.waiting.set(id, { area: this.area, at: now });
     this.send({ id, width: canvas.width, height: canvas.height, pixels: pixels.buffer });
   }
 
   /** Call with every answer of the reader. Answers to pictures of an earlier pump are ignored. */
   answered(id, wasRead) {
     if (!this.waiting.has(id)) return;
-    const area = this.waiting.get(id);
+    const { area } = this.waiting.get(id);
     this.waiting.delete(id);
     if (this.resume) this.movedAt = performance.now();
     if (area === this.area) {
@@ -196,7 +223,7 @@ export class FramePump {
     }
     if (this.held && this.running && this.waiting.size < WAITING_LIMIT) {
       this.held = false;
-      this.resume();
+      if (!this.video.ended) this.resume(); // at the end, it would begin at the start again
     }
   }
 }

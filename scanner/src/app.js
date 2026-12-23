@@ -7,6 +7,9 @@ import { cameraProblem, describe, formatBytes, formatSeconds, grouped, readerPro
 import { FramePump, finderSquare, middleSquare, wholePicture } from './pump.js';
 import { copyText, inClaude, saveFile, waysToSave } from './save.js';
 
+/** Which version of the page this is. The build fills it in. */
+const BUILD = '__BUILD__';
+
 /** New pieces per second are averaged over this long. */
 const RATE_SECONDS = 3;
 /** When a camera has delivered nothing new for so many seconds, it is woken up; and after so many, given up. */
@@ -16,6 +19,8 @@ const FROZEN_AFTER = 6;
 const STUCK_AFTER = 12;
 /** The QR reader is there in well under a second, or never. */
 const READER_LATE_MS = 20000;
+/** It needs some 10 ms for a picture. After so many seconds without an answer it is gone. */
+const READER_GONE_AFTER = 10;
 /** A browser asks before it opens the camera. An answer that comes faster than this is its own. */
 const AT_ONCE_MS = 150;
 /** The browser may skip pictures of a recording, so it is played again while that still brings new pieces. */
@@ -271,13 +276,8 @@ function stop() {
   render();
 }
 
-/** The recording is over and the file is not complete. */
+/** The recording is over, all its pictures are read, and the file is not complete. */
 function recordingEnded() {
-  if (state.phase !== 'scanning' || state.source !== 'recording' || !els.video.ended) return;
-  if (state.pump.waiting.size) {
-    setTimeout(recordingEnded, 50); // the last pictures are still being read
-    return;
-  }
   const rank = state.progress ? state.progress.rank : 0;
   if (rank > state.passStart && state.passes < PASSES) {
     state.passes++;
@@ -351,6 +351,17 @@ function tick() {
   const { pump, camera } = state;
   if (document.visibilityState !== 'visible' || state.needsTap || (camera && camera.isPaused)) pump.allIsWell();
   const still = pump.watch();
+  if (pump.unansweredFor > READER_GONE_AFTER) {
+    reader.isBroken = true;
+    stats.error = 'reader: no answer';
+    stop();
+    sayReaderIsBroken();
+    return;
+  }
+  if (state.source === 'recording' && els.video.ended) {
+    if (!pump.waiting.size) recordingEnded();
+    return;
+  }
   if (still < 1) {
     state.revived = false;
   } else if (camera && still > REVIVE_AFTER && !state.revived) {
@@ -455,7 +466,7 @@ function scanAnother() {
 
 function report() {
   return {
-    page: 'agqr-scanner 1',
+    page: `agqr-scanner ${BUILD}`,
     browser: navigator.userAgent,
     screen: `${screen.width}x${screen.height} at ${devicePixelRatio}`,
     inClaude,
@@ -466,6 +477,7 @@ function report() {
     recording: stats.recording,
     video: `${els.video.videoWidth}x${els.video.videoHeight}`,
     frames: state.pump ? state.pump.frames : 0,
+    polling: state.pump ? state.pump.polling : false,
     pictures: stats.counts,
     readMs: Math.round(stats.readMs * 10) / 10,
     grabMs: state.pump ? Math.round(state.pump.grabMs * 10) / 10 : 0,
@@ -484,6 +496,7 @@ function renderDetails() {
     ['Pictures', looked ? `${grouped(looked)} looked at, ${grouped(counts.piece)} read, ${grouped(counts.unreadable)} blurred or cut off` : 'None yet'],
     ['Reader', stats.readMs ? `${Math.round(stats.readMs)} ms a picture` : 'Waiting'],
     ['Code size', stats.pixelsPerModule ? `${stats.pixelsPerModule.toFixed(1)} pixels per module` : 'Not seen yet'],
+    ['This page', `Build ${BUILD}`],
   ];
   if (stats.error) rows.push(['Last error', stats.error]);
   els.figures.replaceChildren(
@@ -516,7 +529,7 @@ function onVisibility() {
   if (document.visibilityState === 'visible' && state.phase === 'scanning') {
     state.pump.allIsWell();
     if (state.camera) state.camera.revive();
-    else if (!state.pump.held && !state.needsTap) playRecording();
+    else if (!state.pump.held && !state.needsTap && !els.video.ended) playRecording();
   }
   keepAwake();
 }
@@ -535,7 +548,6 @@ els.video.addEventListener('loadedmetadata', () => {
   const { duration, videoWidth, videoHeight } = els.video;
   Object.assign(stats.recording, { seconds: duration, width: videoWidth, height: videoHeight });
 });
-els.video.addEventListener('ended', recordingEnded);
 els.video.addEventListener('error', () => {
   if (state.source !== 'recording' || !els.video.getAttribute('src') || !els.video.error) return;
   cannotPlay(`video: ${els.video.error.message || els.video.error.code}`);

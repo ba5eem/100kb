@@ -6,7 +6,9 @@
 //   - from a recording, also when the first one was cut short;
 //   - from an iPhone's recording of its own screen, on which the sender page plays;
 //   - without taking the file that has just arrived for a new one;
-//   - and it says what is wrong when there is no code, no camera, no permission or no WebAssembly.
+//   - also when the browser does not announce the pictures of the video, as Safari sometimes does not;
+//   - and it says what is wrong when there is no code, no camera, no permission, no WebAssembly, or the QR reader
+//     has gone.
 //
 // Nothing may be fetched, no script error may occur, and nothing may stick out of the smallest phone's screen.
 //
@@ -271,6 +273,38 @@ async function screen({ page, receives, report }) {
   return `${width} × ${height}, ${seconds} s long, read in ${((Date.now() - chosen) / 1000).toFixed(1)} s`;
 }
 
+async function silent({ page, check, receives, report }) {
+  await page.click('#camera');
+  await page.waitForFunction(() => window.agqrScanner.report().polling, null, { timeout: 5000 });
+  if (!(await receives(sample, 'sample-100KiB.bin', 15))) return '';
+  await page.click('#again');
+  await page.click('#stop');
+  await page.setInputFiles('#recording', await recordingOf(await shoot('dense'), 'silent'));
+  if (!(await receives(sample, 'sample-100KiB.bin', 25))) return '';
+  const { pictures, recording } = await report();
+  const read = Object.values(pictures).reduce((sum, count) => sum + count, 0);
+  check(read <= recording.seconds * 30 + 5, `${read} pictures were read, but the recording has only ${Math.round(recording.seconds * 30)}`);
+  return 'from the camera and from a recording';
+}
+
+function withoutAnnouncements() {
+  HTMLVideoElement.prototype.requestVideoFrameCallback = () => 1;
+}
+
+async function gone({ page, check, says }) {
+  await page.click('#camera');
+  await says('The QR reader does not work', 15);
+  check(!(await page.isVisible('#stop')), 'the page goes on scanning without a reader');
+}
+
+/** A reader that starts, and never answers. */
+function withDeadReader() {
+  const { postMessage } = Worker.prototype;
+  Worker.prototype.postMessage = function (message, ...rest) {
+    if (message.type !== 'picture') postMessage.call(this, message, ...rest);
+  };
+}
+
 async function text({ page, check, receives, shot }) {
   await page.click('#camera');
   if (!(await receives(note, 'note ключ.txt', 10))) return '';
@@ -339,7 +373,9 @@ const groups = [
     refused: { before: withRefusal, steps: refused },
     'no-camera': { steps: noCamera },
     lockdown: { before: withLockdown, steps: lockdown },
+    gone: { film: 'dense', before: withDeadReader, steps: gone },
   },
+  { silent: { film: 'dense', before: withoutAnnouncements, steps: silent } },
   { recordings: { film: 'dense', steps: recordings } },
   { screen: { steps: screen } },
 ];

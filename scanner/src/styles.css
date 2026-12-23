@@ -180,6 +180,11 @@ pre {
   opacity: 0.65;
 }
 
+/* The headings get the focus so that VoiceOver reads them. They are no controls and need no ring. */
+h2:focus {
+  outline: none;
+}
+
 .button:focus-visible,
 .visually-hidden:focus-visible + .button,
 summary:focus-visible,

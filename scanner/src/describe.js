@@ -169,5 +169,5 @@ export function readerProblem({ hasWebAssembly }) {
       detail: 'In Safari, tap the button beside the address, then Website Settings, and turn Lockdown Mode off for this website. Then reload the page.',
     };
   }
-  return { title: 'The QR reader did not start', detail: 'Reload this page. If that does not help, open it in Safari.' };
+  return { title: 'The QR reader does not work', detail: 'Reload this page. If that does not help, open it in Safari.' };
 }

@@ -4,6 +4,7 @@
 //   node scanner/build.mjs           writes scanner/dist/agqr-scanner.html
 //   node scanner/build.mjs --check   fails if the committed file is not what the sources build to
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -16,7 +17,6 @@ const require = createRequire(import.meta.url);
 
 /** iPhones from iOS 16.4: the first Safari with everything the page uses. */
 const TARGET = { target: ['safari16.4', 'chrome111', 'firefox115'] };
-
 
 const NOTICES = `<!--
 Third-party work inside this file
@@ -46,22 +46,27 @@ const withoutDownload = {
 
 const worker = await bundleScript(join(here, 'src', 'worker.js'), { ...TARGET, plugins: [withoutDownload] });
 if (/https?:\/\//.test(worker)) throw new Error('the worker refers to a web address');
-const html = fillPage(join(here, 'src', 'index.html'), {
-  notices: NOTICES,
-  style: await bundleStyle(join(here, 'src', 'styles.css')),
-  script: await bundleScript(join(here, 'src', 'app.js'), {
-    ...TARGET,
-    // `import source from 'worker-source'` gives the page its worker as text, to start from a blob: address
-    plugins: [
-      {
-        name: 'worker-source',
-        setup({ onResolve, onLoad }) {
-          onResolve({ filter: /^worker-source$/ }, ({ path }) => ({ path, namespace: 'worker-source' }));
-          onLoad({ filter: /.*/, namespace: 'worker-source' }, () => ({ contents: worker, loader: 'text' }));
-        },
+const template = join(here, 'src', 'index.html');
+const style = await bundleStyle(join(here, 'src', 'styles.css'));
+const script = await bundleScript(join(here, 'src', 'app.js'), {
+  ...TARGET,
+  // `import source from 'worker-source'` gives the page its worker as text, to start from a blob: address
+  plugins: [
+    {
+      name: 'worker-source',
+      setup({ onResolve, onLoad }) {
+        onResolve({ filter: /^worker-source$/ }, ({ path }) => ({ path, namespace: 'worker-source' }));
+        onLoad({ filter: /.*/, namespace: 'worker-source' }, () => ({ contents: worker, loader: 'text' }));
       },
-    ],
-  }),
+    },
+  ],
+});
+const html = fillPage(template, {
+  notices: NOTICES,
+  style,
+  script,
   '/*__READER_WASM__*/': readFileSync(require.resolve('zxing-wasm/reader/zxing_reader.wasm')).toString('base64'),
+  // tells this page from an older one, in the details that a person can copy
+  __BUILD__: createHash('sha256').update([readFileSync(template, 'utf8'), NOTICES, style, script].join('\0')).digest('hex').slice(0, 8),
 });
 deliver(join(here, 'dist', 'agqr-scanner.html'), html);
