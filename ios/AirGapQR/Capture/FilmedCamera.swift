@@ -47,13 +47,18 @@ final class FilmedCamera: @unchecked Sendable {
         self.info = info
     }
 
-    func play(_ deliver: @escaping @Sendable (CVPixelBuffer) -> Void) {
+    /// `report` is called every two seconds, for the log.
+    func play(_ deliver: @escaping @Sendable (CVPixelBuffer) -> Void, report: @escaping @Sendable () -> Void) {
         queue.async { [self] in
             guard timer == nil else { return }
             let timer = DispatchSource.makeTimerSource(queue: queue)
             timer.schedule(deadline: .now(), repeating: 1 / Double(FilmedCamera.framesPerSecond))
             timer.setEventHandler { [weak self] in
-                self?.showNext(deliver)
+                guard let self else { return }
+                self.showNext(deliver)
+                if self.position % (2 * FilmedCamera.framesPerSecond) == 0 {
+                    report()
+                }
             }
             self.timer = timer
             timer.resume()

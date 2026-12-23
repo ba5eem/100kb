@@ -56,6 +56,8 @@ struct ScanPanel: View {
         case .tips: return "No code found yet"
         case .receiving: return "Receiving"
         case .lostSight: return "Lost sight of the code"
+        case .alreadyReceived: return "This file has already arrived"
+        case .paused: return "The camera is paused"
         case .newerSender: return "This app is too old for that code"
         case .saving: return "Saving the file"
         }
@@ -65,6 +67,9 @@ struct ScanPanel: View {
         switch status.kind {
         case .searching: return "Fit the whole code between the marks."
         case .lostSight: return "Point the camera at it again. The pieces you have are kept."
+        case .alreadyReceived:
+            return "Start the next transfer on the sender page. To receive this file again, point the camera away for a moment."
+        case .paused: return "Something else is using it, or the iPhone is too warm. Scanning goes on by itself."
         case .newerSender: return "The sender page uses a newer format. Update this app, or use the page that came with it."
         case .starting, .tips, .receiving, .saving: return ""
         }

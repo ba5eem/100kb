@@ -77,6 +77,111 @@ final class ReceiverTests: XCTestCase {
         XCTAssertEqual(receiver.snapshot(at: 99).phase, .failed(.contentChecksumMismatch))
     }
 
+    // MARK: "Scan another" while the sender still shows the last file
+
+    private func complete(_ tx: Transmission, on receiver: Receiver, at time: TimeInterval) {
+        for sequence in 0..<UInt32(tx.blockCount) {
+            receiver.ingest([tx.digits(sequence: sequence)], at: time)
+        }
+        guard case .completed = receiver.snapshot(at: time).phase else { return XCTFail("the transfer did not complete") }
+    }
+
+    func testTheFileJustReceivedIsNotReceivedAgainWhileItsCodeStaysInView() {
+        let tx = transmission(seed: 1, length: 100)
+        let receiver = Receiver()
+        complete(tx, on: receiver, at: 10)
+        receiver.resetForAnother(at: 100)
+        XCTAssertEqual(receiver.snapshot(at: 100), Receiver.Snapshot())
+
+        // the camera needs a moment to start; then the old code is in view for a minute
+        for tick in 0..<600 {
+            let time = 102 + Double(tick) / 10
+            XCTAssertFalse(receiver.ingest([tx.digits(sequence: UInt32(tick))], at: time))
+            let snapshot = receiver.snapshot(at: time)
+            XCTAssertEqual(snapshot.phase, .searching)
+            XCTAssertTrue(snapshot.showsFinishedTransfer)
+        }
+        // the sender slows down (another preset, the same file): still the same transfer
+        let steady = Transmission(blob: Envelope.build(content: lcgBytes(seed: 1, length: 100), name: "x.bin"), version: 7)!
+        XCTAssertFalse(receiver.ingest([steady.digits(sequence: 0)], at: 162))
+        XCTAssertTrue(receiver.snapshot(at: 162).showsFinishedTransfer)
+        XCTAssertFalse(receiver.snapshot(at: 162 + Receiver.finishedTransferHold + 0.1).showsFinishedTransfer)
+    }
+
+    func testTheNextFileStartsAtOnce() {
+        let receiver = Receiver()
+        let first = transmission(seed: 1, length: 100)
+        complete(first, on: receiver, at: 10)
+        receiver.resetForAnother(at: 11)
+        receiver.ingest([first.digits(sequence: 0)], at: 11.5)
+        let second = transmission(seed: 2, length: 3000)
+        receiver.ingest([second.digits(sequence: 0)], at: 11.6)
+        XCTAssertEqual(receiver.snapshot(at: 11.6).phase, .receiving)
+        XCTAssertFalse(receiver.snapshot(at: 11.6).showsFinishedTransfer)
+        // and going back to the first file afterwards is a new transfer like any other
+        receiver.reset()
+        receiver.ingest([first.digits(sequence: 0)], at: 11.7)
+        XCTAssertNotEqual(receiver.snapshot(at: 11.7).phase, .searching)
+    }
+
+    func testLookingAwayForAMomentAllowsTheSameFileAgain() {
+        let tx = transmission(seed: 1, length: 100)
+        let receiver = Receiver()
+        complete(tx, on: receiver, at: 10)
+        receiver.resetForAnother(at: 11)
+        receiver.ingest([tx.digits(sequence: 0)], at: 12)
+        XCTAssertTrue(receiver.snapshot(at: 12).showsFinishedTransfer)
+        complete(tx, on: receiver, at: 12 + Receiver.finishedTransferHold + 0.1)
+    }
+
+    func testAfterAFailedTransferTheSameCodeIsReadAgain() {
+        var blob = Envelope.build(content: lcgBytes(seed: 2, length: 100), name: "f")
+        blob[10] ^= 0xFF
+        let tx = Transmission(blob: blob, version: 10)!
+        let receiver = Receiver()
+        for sequence in 0..<UInt32(tx.blockCount) { receiver.ingest([tx.digits(sequence: sequence)], at: 1) }
+        receiver.resetForAnother(at: 2)
+        receiver.ingest([tx.digits(sequence: 0)], at: 2.5)
+        XCTAssertNotEqual(receiver.snapshot(at: 2.5).phase, .searching)
+    }
+
+    /// Rebuilding and checking a big file takes a while; the screen must not wait for it.
+    func testSnapshotsDoNotWaitForTheFileToBeRebuilt() {
+        let tx = Transmission(blob: Envelope.build(content: lcgBytes(seed: 3, length: 3_000_000), name: "big.bin"), version: 40)!
+        let receiver = Receiver()
+        for sequence in 0..<UInt32(tx.blockCount - 1) { receiver.ingest([tx.digits(sequence: sequence)], at: 1) }
+        let last = tx.digits(sequence: UInt32(tx.blockCount - 1))
+        let started = Date()
+        let finished = expectation(description: "the last piece")
+        let took = Locked(0.0)
+        Thread.detachNewThread {
+            let ended = receiver.ingest([last], at: 2)
+            took.value = Date().timeIntervalSince(started)
+            XCTAssertTrue(ended)
+            finished.fulfill()
+        }
+        var longest = 0.0
+        while took.value == 0, Date().timeIntervalSince(started) < 60 {
+            let before = Date()
+            _ = receiver.snapshot(at: 2)
+            longest = max(longest, Date().timeIntervalSince(before))
+            Thread.sleep(forTimeInterval: 0.001)
+        }
+        wait(for: [finished], timeout: 60)
+        guard case .completed = receiver.snapshot(at: 3).phase else { return XCTFail("not completed") }
+        XCTAssertLessThan(longest, max(0.02, took.value / 4), "a snapshot waited \(longest) s while the last piece took \(took.value) s")
+    }
+
+    private final class Locked<Value>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: Value
+        init(_ value: Value) { stored = value }
+        var value: Value {
+            get { lock.lock(); defer { lock.unlock() }; return stored }
+            set { lock.lock(); stored = newValue; lock.unlock() }
+        }
+    }
+
     func testNewerProtocolSightingFades() {
         let tx = transmission(seed: 3, length: 300)
         var bytes = tx.frame(sequence: 0).bytes
@@ -149,8 +254,11 @@ final class ReceivedFileStoreTests: XCTestCase {
         XCTAssertEqual(first.deletingLastPathComponent().standardizedFileURL.path, store.directory.standardizedFileURL.path)
         XCTAssertEqual([UInt8](try Data(contentsOf: first)), [1, 2, 3])
 
-        // the same file again: no second copy
+        // the same file again: no second copy, but it counts as the latest arrival
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000)], ofItemAtPath: first.path)
         XCTAssertEqual(try store.save(file("report.pdf", [1, 2, 3])), first)
+        let date = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: first.path)[.modificationDate] as? Date)
+        XCTAssertLessThan(abs(date.timeIntervalSinceNow), 60)
         // another file with the same name
         let second = try store.save(file("report.pdf", [9]))
         XCTAssertEqual(second.lastPathComponent, "report 2.pdf")

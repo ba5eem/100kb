@@ -34,6 +34,8 @@ public final class Receiver: @unchecked Sendable {
         public var sinceLastProgress: TimeInterval?
         /// Set while frames of a protocol version newer than this app are in view.
         public var newerProtocolVersion: UInt8?
+        /// True while the code in view is the one of the file received before `resetForAnother`.
+        public var showsFinishedTransfer = false
 
         /// Estimated seconds until the transfer completes at the current pace; nil when unknown.
         public var secondsRemaining: TimeInterval? {
@@ -47,9 +49,30 @@ public final class Receiver: @unchecked Sendable {
     /// How long a "newer protocol" sighting stays in the snapshot after the last such frame.
     public static let newerProtocolHold: TimeInterval = 3
     static let rateWindow: TimeInterval = 1
+    /// After `resetForAnother`, the file received last is accepted again once its code has been out of view
+    /// for this long.
+    public static let finishedTransferHold: TimeInterval = 2
+    /// The camera needs a moment before the first frame, so the first sighting may come this late.
+    static let finishedTransferFirstSight: TimeInterval = 5
 
-    private let lock = NSLock()
+    /// Held while frames are decoded. Rebuilding and checking a big file takes a while, and `snapshot`,
+    /// which the main thread calls, must not wait for that: it only ever takes `lock`.
+    /// Always taken before `lock`, never after.
+    private let decoding = NSLock()
     private let session: TransferSession
+    private var finished: FinishedTransfer?
+
+    private struct FinishedTransfer {
+        let sessionID: UInt32
+        let blobLength: Int
+        var ignoredUntil: TimeInterval
+    }
+
+    /// Guards everything below.
+    private let lock = NSLock()
+    private var progress: TransferSession.Progress?
+    private var statistics = TransferSession.Statistics()
+    private var finishedSeenAt: TimeInterval?
     private var phase = Phase.searching
     private var sessionID: UInt32?
     private var startedAt: TimeInterval?
@@ -68,53 +91,81 @@ public final class Receiver: @unchecked Sendable {
     /// Returns true when this call completed (or failed) the transfer.
     @discardableResult
     public func ingest(_ payloads: [String], at now: TimeInterval) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
+        decoding.lock()
+        defer { decoding.unlock() }
         var ended = false
-        for text in payloads {
+        for text in payloads where !belongsToFinishedTransfer(text, at: now) {
             let event = session.ingest(text)
-            switch event {
-            case .ignored, .foreign, .finished:
-                continue
-            case .unsupportedVersion(let version):
-                newerVersion = (version, now)
-                continue
-            case .duplicate, .redundant, .accepted, .completed, .failed:
-                break
-            }
-            // a frame of the transfer in progress
-            if session.progress?.sessionID != sessionID || startedAt == nil {
-                // first frame, or the session followed the sender to another transfer
-                sessionID = session.progress?.sessionID
-                startedAt = now
-                lastProgressAt = now
-                readTimes.removeAll(keepingCapacity: true)
-                newTimes.removeAll(keepingCapacity: true)
-            }
-            phase = .receiving
-            lastReadAt = now
-            readTimes.append(now)
-            switch event {
-            case .accepted:
-                lastProgressAt = now
-                newTimes.append(now)
-            case .completed(let file):
-                lastProgressAt = now
-                newTimes.append(now)
-                phase = .completed(file)
-                endedAt = now
-                ended = true
-            case .failed(let error):
-                phase = .failed(error)
-                endedAt = now
-                ended = true
-            default:
-                break
-            }
+            lock.lock()
+            if record(event, at: now) { ended = true }
+            lock.unlock()
         }
+        lock.lock()
         trim(&readTimes, now: now)
         trim(&newTimes, now: now)
+        lock.unlock()
         return ended
+    }
+
+    /// Call with `decoding` held.
+    private func belongsToFinishedTransfer(_ text: String, at now: TimeInterval) -> Bool {
+        guard let last = finished, case .frame(let frame) = Frame.inspect(digits: text) else { return false }
+        guard frame.sessionID == last.sessionID, frame.blobLength == last.blobLength, now <= last.ignoredUntil else {
+            // The next file, or the same one after a pause: from here on nothing is held back.
+            finished = nil
+            return false
+        }
+        finished?.ignoredUntil = now + Receiver.finishedTransferHold
+        lock.lock()
+        finishedSeenAt = now
+        lock.unlock()
+        return true
+    }
+
+    /// Call with both locks held. Returns true when the event ended the transfer.
+    private func record(_ event: TransferSession.Event, at now: TimeInterval) -> Bool {
+        progress = session.progress
+        statistics = session.statistics
+        switch event {
+        case .ignored, .foreign, .finished:
+            return false
+        case .unsupportedVersion(let version):
+            newerVersion = (version, now)
+            return false
+        case .duplicate, .redundant, .accepted, .completed, .failed:
+            break
+        }
+        // a frame of the transfer in progress
+        finishedSeenAt = nil
+        if progress?.sessionID != sessionID || startedAt == nil {
+            // first frame, or the session followed the sender to another transfer
+            sessionID = progress?.sessionID
+            startedAt = now
+            lastProgressAt = now
+            readTimes.removeAll(keepingCapacity: true)
+            newTimes.removeAll(keepingCapacity: true)
+        }
+        phase = .receiving
+        lastReadAt = now
+        readTimes.append(now)
+        switch event {
+        case .accepted:
+            lastProgressAt = now
+            newTimes.append(now)
+            return false
+        case .completed(let file):
+            lastProgressAt = now
+            newTimes.append(now)
+            phase = .completed(file)
+            endedAt = now
+            return true
+        case .failed(let error):
+            phase = .failed(error)
+            endedAt = now
+            return true
+        default:
+            return false
+        }
     }
 
     /// The state to show right now. Safe to call from any thread.
@@ -123,8 +174,8 @@ public final class Receiver: @unchecked Sendable {
         defer { lock.unlock() }
         var result = Snapshot()
         result.phase = phase
-        result.progress = session.progress
-        result.statistics = session.statistics
+        result.progress = progress
+        result.statistics = statistics
         let running = endedAt == nil
         if running {
             result.readsPerSecond = rate(readTimes, now: now)
@@ -136,14 +187,49 @@ public final class Receiver: @unchecked Sendable {
         if let newerVersion, now - newerVersion.at <= Receiver.newerProtocolHold {
             result.newerProtocolVersion = newerVersion.version
         }
+        if let finishedSeenAt, now - finishedSeenAt <= Receiver.finishedTransferHold {
+            result.showsFinishedTransfer = true
+        }
         return result
     }
 
     /// Forgets the transfer; the next valid frame starts a new one.
     public func reset() {
+        decoding.lock()
+        defer { decoding.unlock() }
+        finished = nil
+        startOver()
+    }
+
+    /// Forgets the transfer and waits for another one. The sender usually still shows the file that has just
+    /// arrived; without this it would simply arrive again, a short text before the user can point the camera
+    /// elsewhere. It is accepted again after its code has been out of view for a moment. After a transfer
+    /// that failed this is the same as `reset`.
+    public func resetForAnother(at now: TimeInterval) {
+        decoding.lock()
+        defer { decoding.unlock() }
+        lock.lock()
+        if case .completed = phase, let progress {
+            finished = FinishedTransfer(
+                sessionID: progress.sessionID,
+                blobLength: progress.blobLength,
+                ignoredUntil: now + Receiver.finishedTransferFirstSight
+            )
+        } else {
+            finished = nil
+        }
+        lock.unlock()
+        startOver()
+    }
+
+    /// Call with `decoding` held.
+    private func startOver() {
+        session.reset()
         lock.lock()
         defer { lock.unlock() }
-        session.reset()
+        progress = session.progress
+        statistics = session.statistics
+        finishedSeenAt = nil
         phase = .searching
         sessionID = nil
         startedAt = nil

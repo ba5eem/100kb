@@ -10,11 +10,11 @@ import Vision
 /// Reads the QR codes in a picture with Apple's Vision framework: the reader the iPhone app scans with.
 ///
 /// A reader serves one thread at a time (a Vision request keeps its results), so every worker gets
-/// its own. When the detector in use keeps failing, the reader steps down to the next one in
-/// `QRFrameReader.detectors` instead of failing on every frame.
+/// its own. When the detector in use keeps failing, or finds nothing where another one sees a code, the
+/// reader changes to another one from `QRFrameReader.detectors` (see `DetectorSelection`).
 public final class QRFrameReader {
     /// One way of asking Vision for barcodes.
-    public struct Detector: Equatable, Sendable, CustomStringConvertible {
+    public struct Detector: Hashable, Sendable, CustomStringConvertible {
         /// `VNDetectBarcodesRequest` revision.
         public let revision: Int
         /// Keep every stage on the CPU (the workaround for devices whose Neural Engine refuses the detector).
@@ -38,9 +38,6 @@ public final class QRFrameReader {
         public var payload: String? { text ?? digitsFromCodewords }
     }
 
-    /// The detector is replaced after this many failures in a row.
-    public static let failuresBeforeFallback = 3
-
     /// Every detector this system offers, best first: the newest revision, then the same on the CPU
     /// only, then older revisions.
     public static let detectors: [Detector] = VNDetectBarcodesRequest.supportedRevisions
@@ -48,19 +45,14 @@ public final class QRFrameReader {
         .flatMap { [Detector(revision: $0, cpuOnly: false), Detector(revision: $0, cpuOnly: true)] }
 
     /// The detector in use.
-    public private(set) var detector: Detector
-    private var remaining: ArraySlice<Detector>
-    private var request: VNDetectBarcodesRequest
-    private var consecutiveFailures = 0
+    public var detector: Detector { selection.current }
+    private var selection: DetectorSelection<Detector>
+    private var requests: [Detector: VNDetectBarcodesRequest] = [:]
 
-    /// - Parameter detector: start with this detector instead of the best one (for tests).
-    public init(detector: Detector? = nil) {
-        let all = QRFrameReader.detectors
-        let start = detector.flatMap { all.firstIndex(of: $0) } ?? 0
-        let first = all.isEmpty ? Detector(revision: VNDetectBarcodesRequest.currentRevision, cpuOnly: false) : all[start]
-        self.detector = first
-        remaining = all.dropFirst(start + 1)
-        request = QRFrameReader.makeRequest(first)
+    /// - Parameter detectors: the detectors to choose from, best first (for tests); by default all there are.
+    public init(detectors: [Detector] = QRFrameReader.detectors) {
+        let fallback = Detector(revision: VNDetectBarcodesRequest.currentRevision, cpuOnly: false)
+        selection = DetectorSelection(detectors.isEmpty ? [fallback] : detectors)
     }
 
     /// Every QR payload in a camera frame. Blocks until Vision has finished.
@@ -82,18 +74,28 @@ public final class QRFrameReader {
     }
 
     private func perform(_ handler: VNImageRequestHandler) throws -> [Symbol] {
+        let symbols: [Symbol]
         do {
-            try handler.perform([request])
-            consecutiveFailures = 0
+            symbols = try look(handler, with: selection.current)
         } catch {
-            consecutiveFailures += 1
-            if consecutiveFailures >= QRFrameReader.failuresBeforeFallback, let next = remaining.popFirst() {
-                detector = next
-                request = QRFrameReader.makeRequest(next)
-                consecutiveFailures = 0
-            }
+            selection.failed()
             throw error
         }
+        guard symbols.isEmpty else {
+            selection.found()
+            return symbols
+        }
+        guard let other = selection.foundNothing() else { return [] }
+        // The current detector works, so a failure of the other one is not the caller's concern.
+        let second = (try? look(handler, with: other)) ?? []
+        selection.secondOpinion(other, found: !second.isEmpty)
+        return second
+    }
+
+    private func look(_ handler: VNImageRequestHandler, with detector: Detector) throws -> [Symbol] {
+        let request = requests[detector] ?? QRFrameReader.makeRequest(detector)
+        requests[detector] = request
+        try handler.perform([request])
         return (request.results ?? []).compactMap { observation in
             guard observation.symbology == .qr else { return nil }
             let descriptor = observation.barcodeDescriptor as? CIQRCodeDescriptor

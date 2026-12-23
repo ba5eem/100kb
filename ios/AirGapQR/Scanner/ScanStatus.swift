@@ -14,6 +14,10 @@ struct ScanStatus: Equatable {
         case receiving
         /// A transfer is under way, but its code has not been read for `lostSightAfter` seconds.
         case lostSight
+        /// The code in view is still the one of the file that arrived last.
+        case alreadyReceived
+        /// Something else has the camera for the moment.
+        case paused
         /// The code in view comes from a sender this app is too old for.
         case newerSender
         /// Every piece has arrived and the file is being written.
@@ -48,9 +52,10 @@ extension ScanStatus {
     /// - Parameters:
     ///   - snapshot: the receiver's state.
     ///   - isCameraRunning: false while the camera is starting or paused.
-    ///   - searchingFor: seconds the camera has been running without reading a transfer code.
+    ///   - isInterrupted: true while something else has the camera.
+    ///   - searchingFor: seconds the camera has been running, at most; it cannot have lost sight of a code before.
     ///   - newPiecesPerSecond: the smoothed rate of new pieces (the snapshot's own figure jumps too much to read).
-    init(snapshot: Receiver.Snapshot, isCameraRunning: Bool, searchingFor: TimeInterval, newPiecesPerSecond: Double) {
+    init(snapshot: Receiver.Snapshot, isCameraRunning: Bool, isInterrupted: Bool, searchingFor: TimeInterval, newPiecesPerSecond: Double) {
         let rate = newPiecesPerSecond.isFinite ? max(0, newPiecesPerSecond) : 0
 
         switch snapshot.phase {
@@ -61,7 +66,9 @@ extension ScanStatus {
         case .receiving:
             if !isCameraRunning {
                 kind = .starting
-            } else if (snapshot.sinceLastRead ?? 0) <= ScanStatus.lostSightAfter {
+            } else if isInterrupted {
+                kind = .paused
+            } else if min(snapshot.sinceLastRead ?? 0, searchingFor) <= ScanStatus.lostSightAfter {
                 kind = .receiving
             } else if snapshot.newerProtocolVersion != nil {
                 kind = .newerSender
@@ -71,6 +78,10 @@ extension ScanStatus {
         case .searching:
             if !isCameraRunning {
                 kind = .starting
+            } else if isInterrupted {
+                kind = .paused
+            } else if snapshot.showsFinishedTransfer {
+                kind = .alreadyReceived
             } else if snapshot.newerProtocolVersion != nil {
                 kind = .newerSender
             } else if searchingFor >= ScanStatus.tipsAfter {

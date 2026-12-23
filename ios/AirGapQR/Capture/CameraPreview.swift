@@ -4,17 +4,31 @@ import UIKit
 
 /// Full-bleed live preview. Portrait UI, back camera, aspect-fill.
 struct CameraPreview: UIViewRepresentable {
-    let session: AVCaptureSession
+    /// `CameraController.preview`. The layer moves into whichever view shows it; its session is never touched here.
+    let preview: AVCaptureVideoPreviewLayer
     var isRunning: Bool     // flips to true once `start` has succeeded, so the view updates after the connection exists
 
-    /// A view whose backing layer is the preview layer, so the layer follows the view's size by itself.
     final class PreviewView: UIView {
-        override class var layerClass: AnyClass {
-            AVCaptureVideoPreviewLayer.self
+        private let preview: AVCaptureVideoPreviewLayer
+
+        init(preview: AVCaptureVideoPreviewLayer) {
+            self.preview = preview
+            super.init(frame: .zero)
+            backgroundColor = .black
+            layer.addSublayer(preview)
         }
 
-        var previewLayer: AVCaptureVideoPreviewLayer? {
-            layer as? AVCaptureVideoPreviewLayer
+        required init?(coder: NSCoder) {
+            fatalError("not used from a storyboard")
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // Core Animation would otherwise animate the change of size.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            preview.frame = bounds
+            CATransaction.commit()
         }
 
         #if targetEnvironment(simulator)
@@ -38,12 +52,7 @@ struct CameraPreview: UIViewRepresentable {
     private static let portraitAngle: CGFloat = 90
 
     func makeUIView(context: Context) -> PreviewView {
-        let view = PreviewView()
-        view.backgroundColor = .black
-        if let layer = view.previewLayer {
-            layer.videoGravity = .resizeAspectFill
-            layer.session = session
-        }
+        let view = PreviewView(preview: preview)
         #if targetEnvironment(simulator)
         if FilmedCamera.shared != nil {
             view.showFilm()
@@ -53,13 +62,9 @@ struct CameraPreview: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: PreviewView, context: Context) {
-        guard let layer = uiView.previewLayer else { return }
-        if layer.session !== session {
-            layer.session = session
-        }
         // The layer has no connection until the camera input is in the session, which is why `isRunning` is
         // part of this view: the change brings SwiftUI back here once the connection exists.
-        if let connection = layer.connection,
+        if let connection = preview.connection,
            connection.videoRotationAngle != Self.portraitAngle,
            connection.isVideoRotationAngleSupported(Self.portraitAngle) {
             connection.videoRotationAngle = Self.portraitAngle

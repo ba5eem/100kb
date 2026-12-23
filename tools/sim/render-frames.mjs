@@ -4,7 +4,7 @@
 // which camera.py reads.
 //
 //   node tools/sim/render-frames.mjs --out DIR [--file PATH | --random BYTES] [--seed N] [--compress]
-//        [--version 25] [--scale 3] [--rate 12] [--refresh 60] [--margin 24] [--start 0] [--count N] [--pgm]
+//        [--name FILENAME] [--version 25] [--scale 3] [--rate 12] [--refresh 60] [--margin 24] [--start 0] [--count N] [--pgm]
 //
 // Writes screen-<seq>.png (and .pgm with --pgm) for each code, manifest.json and digits.txt ("<seq> <digits>").
 

@@ -78,7 +78,7 @@ final class ScannerModel: ObservableObject {
     }
 
     /// For `CameraPreview` only.
-    var session: AVCaptureSession { camera.session }
+    var preview: AVCaptureVideoPreviewLayer { camera.preview }
 
     var zoomRange: ClosedRange<Double> {
         let lower = captureInfo.minZoom
@@ -115,6 +115,8 @@ final class ScannerModel: ObservableObject {
     /// What the camera was last told: true after `start`, false after `stop`.
     private var cameraWanted = false
     private var isAskingForAccess = false
+    /// Something else has the camera for the moment.
+    private var isInterrupted = false
     private var startToken = 0
     private var isAdoptingCameraZoom = false
 
@@ -171,7 +173,7 @@ final class ScannerModel: ObservableObject {
     }
 
     func scanAnother() {
-        receiver.reset()
+        receiver.resetForAnother(at: ScanClock.now())
         copyReset?.cancel()
         copyReset = nil
         didCopyText = false
@@ -239,6 +241,11 @@ final class ScannerModel: ObservableObject {
                 let text = error.localizedDescription
                 Task { @MainActor [weak self] in
                     self?.visionFailed(text)
+                }
+            },
+            onEvent: { [weak self] event in
+                Task { @MainActor [weak self] in
+                    self?.cameraChanged(event)
                 }
             }
         )
@@ -325,6 +332,7 @@ final class ScannerModel: ObservableObject {
         switch result {
         case .success(let info):
             captureInfo = info
+            isInterrupted = false
             if zoom != info.zoom {
                 isAdoptingCameraZoom = true
                 zoom = info.zoom
@@ -344,9 +352,27 @@ final class ScannerModel: ObservableObject {
         }
     }
 
+    private func cameraChanged(_ event: CameraEvent) {
+        guard cameraWanted else { return }
+        switch event {
+        case .interrupted:
+            isInterrupted = true
+        case .resumed:
+            isInterrupted = false
+            searchingSince = ScanClock.now()
+        case .stopped(let error):
+            // What the transfer has collected stays: "Try again" goes on where it stopped.
+            stage = .cameraUnavailable(error.localizedDescription)
+            reconcile()
+            return
+        }
+        refresh()
+    }
+
     private func stopCamera() {
         camera.stop()
         isCameraRunning = false
+        isInterrupted = false
         searchingSince = nil
         visionWarningAt = nil
         visionWarning = nil
@@ -437,6 +463,9 @@ final class ScannerModel: ObservableObject {
             }
         }
 
+        if snapshot.showsFinishedTransfer {
+            searchingSince = now
+        }
         var searchingFor: TimeInterval = 0
         if let since = searchingSince {
             searchingFor = now - since
@@ -444,6 +473,7 @@ final class ScannerModel: ObservableObject {
         let next = ScanStatus(
             snapshot: snapshot,
             isCameraRunning: isCameraRunning,
+            isInterrupted: isInterrupted,
             searchingFor: searchingFor,
             newPiecesPerSecond: smoothedRate ?? 0
         )
@@ -457,7 +487,9 @@ final class ScannerModel: ObservableObject {
     private func complete(_ file: ReceivedFile, snapshot: Receiver.Snapshot) {
         guard stage == .preparing || stage == .scanning else { return }
         stage = .saving
-        var finished = ScanStatus(snapshot: snapshot, isCameraRunning: true, searchingFor: 0, newPiecesPerSecond: 0)
+        var finished = ScanStatus(
+            snapshot: snapshot, isCameraRunning: true, isInterrupted: false, searchingFor: 0, newPiecesPerSecond: 0
+        )
         finished.kind = .saving
         status = finished
         reconcile()
@@ -535,6 +567,10 @@ final class ScannerModel: ObservableObject {
                 announce("This code comes from a newer version of the sender. Update this app to receive it.")
             case .tips:
                 announce("No code found yet. Tips are on the screen.")
+            case .alreadyReceived:
+                announce("This file has already arrived. Start the next transfer on the sender page.")
+            case .paused:
+                announce("The camera is paused.")
             case .starting, .searching, .saving:
                 break
             }

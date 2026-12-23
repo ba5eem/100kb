@@ -26,6 +26,11 @@ test('round trip, stored and deflated', () => {
   assert.equal(a.mime, 'text/plain');
   assert.equal(toHex(a.sha256), toHex(sha256(content)));
 
+  // A byte-order mark is part of the name, as it is for the app; only the name for the file drops it.
+  const marked = parseEnvelope(buildEnvelope({ content, name: '\ufeffnote.txt' }).blob, inflateRaw);
+  assert.equal(marked.name, '\ufeffnote.txt');
+  assert.equal(marked.safeName, 'note.txt');
+
   const deflated = new Uint8Array(zlib.deflateRawSync(content));
   const packed = buildEnvelope({ content, name: 'note.txt', mime: 'text/plain', deflated });
   assert.equal(packed.compressed, true);

@@ -3,13 +3,16 @@
 # Needs macOS with Xcode. The film stands in for the camera (ios/AirGapQR/Capture/FilmedCamera.swift);
 # Apple's QR reader, the decoder, the screens and the saved file are the app's own.
 #
+# In the Simulator, revisions 3 and 4 of Vision's barcode request report success and never find a code (seen with
+# iOS 26.5). The app copes: its reader notices and changes to a revision that sees the code, as it would on a phone.
+#
 #   node tools/sim/render-frames.mjs --out screens --name sample-100KiB.bin --count 140
 #   python3 tools/sim/camera.py screens --record film --sensor 1920x1080 --late-ms 700 --limit-seconds 10 --no-read
 #   tools/sim/simulator-check.sh AirGapQR.app film sample-100KiB.bin SHA256 [SCREENSHOT_DIR]
 set -euo pipefail
 
 if [ $# -lt 4 ]; then
-  sed -n '2,9p' "$0"
+  sed -n '2,11p' "$0"
   exit 2
 fi
 app=$1
@@ -17,7 +20,7 @@ film=$(cd "$2" && pwd)
 name=$3
 expected=$4
 shots=${5:-}
-limit=120 # seconds until the file must be there
+limit=60 # seconds until the file must be there
 
 [ -z "$shots" ] || mkdir -p "$shots"
 shot() { [ -z "$shots" ] || xcrun simctl io "$device" screenshot "$shots/$1.png" >/dev/null 2>&1 || echo "no screenshot: $1"; }

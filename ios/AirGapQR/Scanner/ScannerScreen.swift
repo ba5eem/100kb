@@ -79,7 +79,7 @@ struct CameraStage: View {
         ZStack {
             Color.black
                 .ignoresSafeArea()
-            CameraPreview(session: model.session, isRunning: model.isCameraRunning)
+            CameraPreview(preview: model.preview, isRunning: model.isCameraRunning)
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
             // Keeps the status bar and the top buttons readable over a bright screen.

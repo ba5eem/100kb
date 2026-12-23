@@ -3,8 +3,8 @@ import Foundation
 /// Keeps received files in one directory the app owns.
 ///
 /// A file is stored under the cleaned-up name from the transfer (`ReceivedFile.safeFileName`). Scanning
-/// the same file twice does not make a second copy; a different file with the same name gets a number
-/// ("report 2.pdf").
+/// the same file twice does not make a second copy, only its date moves on; a different file with the same
+/// name gets a number ("report 2.pdf").
 public struct ReceivedFileStore: Sendable {
     /// Longest file name the file system accepts, in UTF-8 bytes (APFS, ext4 and most others).
     public static let maxNameBytes = 255
@@ -29,7 +29,9 @@ public struct ReceivedFileStore: Sendable {
                 return url
             }
             if let existing = try? Data(contentsOf: url), existing == data {
-                return url // the same file was received before
+                // The same file was received before. Lists show the latest arrival first, so it counts as new.
+                try? manager.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+                return url
             }
         }
         let name = ReceivedFileStore.fitted(stem: stem, counter: " " + Array(file.sha256.prefix(8)).hexString, suffix: suffix)

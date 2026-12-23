@@ -14,6 +14,8 @@ struct CaptureInfo: Equatable, Sendable {
 
 enum CameraError: Error, LocalizedError {
     case noCamera, cannotAddInput, cannotAddOutput, noSuitableFormat
+    /// The session does not run, or stopped by itself and could not be restarted. With the system's reason, if it gave one.
+    case stopped(String?)
 
     var errorDescription: String? {
         switch self {
@@ -25,16 +27,31 @@ enum CameraError: Error, LocalizedError {
             return "The camera could not be set up for scanning. Try again."
         case .noSuitableFormat:
             return "The camera does not offer the 1080p video mode the scanner needs."
+        case .stopped(let reason):
+            return ["The camera stopped working.", reason].compactMap { $0 }.joined(separator: " ")
         }
     }
+}
+
+/// What happens to a running camera without the app having asked for it.
+enum CameraEvent: Sendable {
+    /// Something else has the camera (a call, another app), or the phone is too warm. The system gives it back by itself.
+    case interrupted
+    /// Frames arrive again.
+    case resumed
+    /// The camera stopped for good. It takes a new `start` to run it again.
+    case stopped(CameraError)
 }
 
 /// Owns the capture session. Every change to the session or the camera is made on one private serial
 /// queue: the session is not thread-safe, and `startRunning()` and `stopRunning()` block for a while.
 final class CameraController: NSObject, @unchecked Sendable {
-    /// Hand this to `CameraPreview`. Never touch it from the UI otherwise.
-    let session: AVCaptureSession
+    /// The live picture, for `CameraPreview`. There is one for the lifetime of the session, attached before
+    /// anything else happens to it: attaching a preview layer reconfigures the session, and when that falls
+    /// together with `startRunning()` on the session queue, AVFoundation raises an exception.
+    let preview: AVCaptureVideoPreviewLayer
 
+    private let session: AVCaptureSession
     private let scanner: FrameScanner
     private let sessionQueue = DispatchQueue(label: "airgapqr.capture.session")
     /// The delegate queue. It has to be serial; the delegate returns at once, so it never backs up.
@@ -46,37 +63,57 @@ final class CameraController: NSObject, @unchecked Sendable {
     private var info = CaptureInfo()
     private var isConfigured = false
     private var wantsRunning = false
+    /// When a session that had stopped by itself was last restarted.
+    private var lastRestart: UInt64?
 
+    private let onEvent: @Sendable (CameraEvent) -> Void
     /// Set once in `init`, removed in `deinit`.
-    private var runtimeErrorObserver: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
+
+    /// A session that stops again within this time after a restart is given up.
+    private static let restartInterval: UInt64 = 10_000_000_000
 
     /// `onPayloads` and `onError` are called on background queues, possibly concurrently.
     /// `onPayloads` receives every QR payload string found in one camera frame (never an empty array).
     /// `onError` receives Vision failures, at most one per second.
+    /// `onEvent` hears about interruptions and failures of a camera that `start` has started.
     /// A frame that is being analysed when `stop()` is called still reports its result.
     init(workerCount: Int = 2,
          onPayloads: @escaping @Sendable ([String]) -> Void,
-         onError: @escaping @Sendable (Error) -> Void) {
+         onError: @escaping @Sendable (Error) -> Void,
+         onEvent: @escaping @Sendable (CameraEvent) -> Void) {
         session = AVCaptureSession()
+        preview = AVCaptureVideoPreviewLayer(session: session)
+        preview.videoGravity = .resizeAspectFill
         scanner = FrameScanner(workerCount: workerCount, onPayloads: onPayloads, onError: onError)
+        self.onEvent = onEvent
         super.init()
 
-        // `NSNotification.Name.AVCaptureSessionRuntimeError` is the one spelling every SDK from iOS 17.0 on
-        // accepts; `AVCaptureSession.runtimeErrorNotification` only exists from the iOS 18 SDK.
-        // The block runs on whichever thread posts the notification, so it only passes the work on.
-        runtimeErrorObserver = NotificationCenter.default.addObserver(
-            forName: .AVCaptureSessionRuntimeError, object: session, queue: nil
-        ) { [weak self] notification in
-            guard let error = notification.userInfo?[AVCaptureSessionErrorKey] as? AVError,
-                  error.code == .mediaServicesWereReset else { return }
-            self?.restartAfterMediaServicesReset()
+        // These spellings of the three names are the ones every SDK from iOS 17.0 on accepts; the ones under
+        // `AVCaptureSession` only exist from the iOS 18 SDK.
+        // A block runs on whichever thread posts the notification, so it only passes the work on.
+        observe(.AVCaptureSessionRuntimeError) { controller, notification in
+            controller.recover(from: notification.userInfo?[AVCaptureSessionErrorKey] as? Error)
+        }
+        observe(.AVCaptureSessionWasInterrupted) { controller, _ in
+            controller.report(.interrupted)
+        }
+        observe(.AVCaptureSessionInterruptionEnded) { controller, _ in
+            controller.report(.resumed)
         }
     }
 
     deinit {
-        if let runtimeErrorObserver {
-            NotificationCenter.default.removeObserver(runtimeErrorObserver)
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
         }
+    }
+
+    private func observe(_ name: NSNotification.Name, _ react: @escaping @Sendable (CameraController, Notification) -> Void) {
+        observers.append(NotificationCenter.default.addObserver(forName: name, object: session, queue: nil) { [weak self] notification in
+            guard let self else { return }
+            react(self, notification)
+        })
     }
 
     static var authorizationStatus: AVAuthorizationStatus {
@@ -102,8 +139,8 @@ final class CameraController: NSObject, @unchecked Sendable {
     /// Configures the session on first use, then starts it. Safe to call when already running.
     /// The completion handler runs on an arbitrary queue.
     ///
-    /// Success means the session is configured and has been asked to run. While something else has the
-    /// camera (a call, the app in the background) no frames arrive; the system resumes the session by itself.
+    /// Success means the session runs, or will as soon as whatever else has the camera (a call, for example)
+    /// gives it back: the system resumes an interrupted session by itself.
     func start(completion: @escaping @Sendable (Result<CaptureInfo, Error>) -> Void) {
         sessionQueue.async { [self] in
             #if targetEnvironment(simulator)
@@ -126,8 +163,11 @@ final class CameraController: NSObject, @unchecked Sendable {
                 wantsRunning = true
                 scanner.resetStatistics()
             }
-            if !session.isRunning {
-                session.startRunning()
+            // A start can fail for a passing reason, such as another app that is just letting go of the camera.
+            guard run() || run() else {
+                wantsRunning = false
+                completion(.failure(CameraError.stopped(nil)))
+                return
             }
             completion(.success(info))
         }
@@ -140,7 +180,6 @@ final class CameraController: NSObject, @unchecked Sendable {
             #if targetEnvironment(simulator)
             if let film = FilmedCamera.shared {
                 film.stop()
-                print("AirGapQR film:", scanner.statistics())
             }
             #endif
             // Also when the session is interrupted and therefore not running: an interrupted session that
@@ -159,6 +198,8 @@ final class CameraController: NSObject, @unchecked Sendable {
         scanner.resetStatistics()
         film.play { [scanner] pixelBuffer in
             scanner.scan(pixelBuffer)
+        } report: { [scanner] in
+            print("AirGapQR film:", scanner.statistics())
         }
     }
     #endif
@@ -417,15 +458,37 @@ final class CameraController: NSObject, @unchecked Sendable {
         info.zoom = Double(clamped)
     }
 
-    // MARK: - Recovery
+    // MARK: - Running, stopping by itself, and recovery
 
-    /// After the system's media services have restarted the session is stopped but still valid. One restart,
-    /// and only when the session is meant to be running.
-    private func restartAfterMediaServicesReset() {
-        sessionQueue.async { [weak self] in
-            guard let self else { return }
-            if self.wantsRunning, !self.session.isRunning {
-                self.session.startRunning()
+    /// On the session queue. `startRunning()` blocks until the session runs or has failed to start.
+    private func run() -> Bool {
+        if !session.isRunning {
+            session.startRunning()
+        }
+        return session.isRunning || session.isInterrupted
+    }
+
+    /// The session has stopped with an error. It is still valid, so it is started again, unless that has just
+    /// been done: then something is wrong that a restart does not cure.
+    private func recover(from error: Error?) {
+        sessionQueue.async { [self] in
+            guard wantsRunning, !session.isRunning, !session.isInterrupted else { return }
+            let now = DispatchTime.now().uptimeNanoseconds
+            let isFirst = lastRestart.map { now - $0 > Self.restartInterval } ?? true
+            lastRestart = now
+            if isFirst, run() {
+                onEvent(.resumed)
+            } else {
+                wantsRunning = false
+                onEvent(.stopped(.stopped(error?.localizedDescription)))
+            }
+        }
+    }
+
+    private func report(_ event: CameraEvent) {
+        sessionQueue.async { [self] in
+            if wantsRunning {
+                onEvent(event)
             }
         }
     }

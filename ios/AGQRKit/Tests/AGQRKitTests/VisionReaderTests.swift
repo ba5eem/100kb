@@ -309,6 +309,38 @@ final class VisionReaderTests: XCTestCase {
         report("Vision reading limits", lines)
     }
 
+    /// Every revision of Apple's detector on the same frames, each on its own: how good are the ones the reader
+    /// falls back to?
+    func test4EveryRevisionOnTheSameFrames() throws {
+        let (directory, plan) = try loadPlan()
+        let detectors = QRFrameReader.detectors.filter { !$0.cpuOnly }
+        var totals = [String: Int]()
+        var lines: [String] = []
+        for cell in plan.sweep {
+            let frames = cell.frames.filter { $0.kind == "clean" }
+            guard !frames.isEmpty else { continue }
+            var results: [String] = []
+            for detector in detectors {
+                let reader = QRFrameReader(detectors: [detector])
+                var read = 0
+                var times: [Double] = []
+                for frame in frames {
+                    let url = directory.appendingPathComponent(cell.directory).appendingPathComponent(frame.file)
+                    let reading = try autoreleasepool { try self.read(try VisionReaderTests.loadPGM(url), with: reader, orientation: .right) }
+                    let expected = frame.codes.compactMap { cell.digits[String($0)] }
+                    if reading.symbols.compactMap(\.payload).contains(where: { expected.contains($0) }) { read += 1 }
+                    times.append(reading.milliseconds)
+                }
+                XCTAssertEqual(reader.detector, detector, "there is nothing to change to")
+                totals[detector.description, default: 0] += read
+                results.append("\(detector) \(read) of \(frames.count) in \(String(format: "%.0f", VisionReaderTests.median(times))) ms")
+            }
+            lines.append("\(cell.name): " + results.joined(separator: ", "))
+        }
+        lines.append("read altogether: " + detectors.map { "\($0) \(totals[$0.description] ?? 0)" }.joined(separator: ", "))
+        report("Vision revisions side by side", lines)
+    }
+
     struct Outcome {
         var completed = false
         var line = ""
