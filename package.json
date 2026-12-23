@@ -2,18 +2,19 @@
   "name": "agqr",
   "version": "1.0.0",
   "private": true,
-  "description": "AGQR: 100 KB through an animated QR code, for air-gapped transfer to an iOS app",
+  "description": "100 KB in one still picture of 380 x 380 pixels, for air-gapped transfer to an iPhone",
   "type": "module",
   "license": "UNLICENSED",
   "scripts": {
-    "build": "node sender/build.mjs && node scanner/build.mjs",
-    "test": "node --test \"sender/test/*.test.mjs\" \"scanner/test/*.test.mjs\"",
+    "build": "node still/sender/build.mjs && node still/scanner/build.mjs && node sender/build.mjs && node scanner/build.mjs",
+    "test": "node --test \"still/test/*.test.mjs\" \"still/sender/test/*.test.mjs\" \"still/scanner/test/*.test.mjs\" \"sender/test/*.test.mjs\" \"scanner/test/*.test.mjs\"",
     "vectors": "node tools/gen-vectors.mjs"
   },
   "devDependencies": {
     "@fontsource/b612": "^5.3.1",
     "@fontsource/b612-mono": "^5.3.1",
     "esbuild": "^0.28.2",
+    "pngjs": "^5.0.0",
     "qrcode": "^1.5.4",
     "qrcode-generator": "^2.0.4",
     "zxing-wasm": "3.1.8"

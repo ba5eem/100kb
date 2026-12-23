@@ -1,70 +1,90 @@
 # 100kb
 
-Moves a file of 100 KB (and up to several MB) from any screen to an iPhone with nothing but light: no network, no cable, no
-pairing. The screen shows an **animated QR code** that is never wider than 380 px; the iPhone films it, rebuilds the file and
-checks its SHA-256.
+**A file of 100 KB in one still picture of 380 × 380 pixels.** A screen shows the picture, an iPhone reads it: no network, no cable, no
+pairing, and nothing moves.
 
-One still QR code cannot do this: the largest one the standard allows holds 2,953 bytes. So the file is sent as a
-stream of ordinary QR codes, about 12 a second. The stream is fountain-coded: any codes will do, in any order, so a missed
-code costs a fraction of a second instead of a full round.
+<img src="still/example.png" width="380" height="380" alt="A square of fine coloured noise with a mark in each corner">
+
+This one holds a file of 102,400 random bytes. Random bytes cannot be compressed, so it is all there, in the light of 144,400 pixels.
+
+No QR code can do this: the largest one holds 2,953 bytes. So this is not a QR code, and only the scanner in this repository can read it. The
+format is called Lux. It treats the screen and the camera the way a modem treats a telephone line:
+
+- **Every pixel carries nine bits**: one of eight steps of light in each of red, green and blue.
+- **The reader measures the camera first.** A camera smears neighbouring pixels into each other and mixes their colours. The reader knows
+  3,905 of the pixels in advance, learns from them what this camera makes of this screen, and undoes it.
+- **No pixel has to be seen clearly.** For each one the reader works out how likely every colour is, and adds that up over several photos of
+  the same picture until enough is known.
+- **A third of the bits are there to repair the others.** The full picture comes out complete, bit for bit, as soon as about six of the nine
+  bits per pixel have arrived. The scanner then checks the SHA-256 of the file.
 
 | part | what it is |
 | --- | --- |
-| [`sender/dist/agqr-sender.html`](sender/dist/agqr-sender.html) | The sender: one HTML file that works offline. Copy it to the air-gapped computer. |
-| [`scanner/dist/agqr-scanner.html`](scanner/dist/agqr-scanner.html) | The scanner as a web page for Safari on the iPhone. Nothing to install: [how to open it](#use-the-scanner-page). |
-| [`ios/AirGapQR.xcodeproj`](ios/AirGapQR.xcodeproj) | The scanner as an app, AirGap QR. |
-| [`docs/PROTOCOL.md`](docs/PROTOCOL.md) | The format, complete enough to write another sender or receiver. |
+| [`still/sender/dist/lux-sender.html`](still/sender/dist/lux-sender.html) | The sender: one HTML file that works offline. Copy it to the air-gapped computer. |
+| [`still/scanner/dist/lux-scanner.html`](still/scanner/dist/lux-scanner.html) | The scanner as a web page for Safari on the iPhone. Nothing to install: [how to open it](#use-the-scanner-page). |
+| [`ios/AirGapQR.xcodeproj`](ios/AirGapQR.xcodeproj) | The scanner as an app, Lux. |
+| [`still/FORMAT.md`](still/FORMAT.md) | The format, complete enough to write another sender or reader. |
+| [`docs/ANIMATED.md`](docs/ANIMATED.md) | The earlier version, an animated QR code. Slower, and it asks less of the camera. |
 
-## Send a file
+## Try it with only an iPhone
 
-1. Open the sender page in a browser: the file `agqr-sender.html`, or **Send** on <https://ba5eem.github.io/100kb/> once that is
-   [switched on](#use-the-scanner-page). It starts by sending a built-in 100 KiB sample; if it says *Paused*, tap *Play*.
-2. Choose a file, drop one on the page, or type some text.
-3. Start the scanner on the iPhone, the page or the app. Fit the whole code between the marks, from at least 25 cm (10 inches)
-   away, and hold still until the file is there.
+1. Open the sender page. The picture that appears holds a test file of 100 KiB.
+2. Take a screenshot of it.
+3. Open the scanner page, tap *Choose a photo*, and pick the screenshot.
+
+The picture above works too.
+
+## Send a file from another screen
+
+1. Open the sender page on that screen: the file `lux-sender.html`, or **Send** on <https://ba5eem.github.io/100kb/> once that is
+   [switched on](#use-the-scanner-page). Choose a file, drop one on the page, or type some text.
+2. Set the screen to full brightness and the browser zoom to 100 %. Turn off night modes: they take the blue out of the picture.
+3. Start the scanner on the iPhone. Hold it straight over the picture, 15 to 20 cm (6 to 8 inches) away, so that the picture fills the
+   square. Hold still until the signal is complete.
 4. Compare the SHA-256 on both screens if you want to be sure; the scanner has already checked it.
 
-The page forgets the file when you close it, so save it first. The app keeps received files under **Received files**, and in the
-Files app under *On My iPhone › AirGap QR*.
+The test file has the SHA-256 `a1a6877913a6d079a573252cc2e08ef282587c0a91c83f32f124024bf9ab3816`.
 
-The built-in sample has the SHA-256
-`a1a6877913a6d079a573252cc2e08ef282587c0a91c83f32f124024bf9ab3816`.
+### How much fits
 
-### Speed
+At most 102,400 bytes, whatever they are. Text and the like is compressed first, so more of it fits. The less there is, the easier the
+picture is to read, because the sender fills the rest with bits that repair the others:
 
-Times are for 100 KiB that does not compress, when every code is read. Text and the like is compressed first and takes less.
+| compressed content up to | bits that have to arrive, of nine per pixel |
+| --- | --- |
+| 102,400 bytes | 6 |
+| 85,300 bytes | 5 |
+| 68,200 bytes | 4 |
+| 51,100 bytes | 3 |
+| 34,000 bytes | 2 |
+| 16,900 bytes | 1 |
 
-| preset | code on screen | codes per second | 100 KiB takes | largest file |
-| --- | --- | --- | --- | --- |
-| Steady | 372 px, large modules | 10 | 17 s | 2.5 MB |
-| **Balanced** (default) | 375 px | 12 | 7 s | 5 MB |
-| Fast | 375 px | 20 | 4 s | 5 MB |
-| Dense | 370 px, very small modules | 12 | 3 s | 11.8 MB |
+### Which iPhone, and which screen
 
-If the scanner struggles, choose Steady; that starts the transfer over. Dense needs a sharp, bright screen and a steady hand.
+What counts is how many camera pixels fall on each pixel of the picture. For a full picture it should be five or more; the scanner says when
+to come closer. The figures below come from the data of the lenses and screens, not from trials:
+
+- An iPhone 15, 16, 17 or Air can come close enough even when a phone shows the picture. Their Pro models have to stay a little farther
+  away, and do better with a tablet or a computer screen.
+- An iPhone 11 to 14 has fewer camera pixels. It needs larger pixels on the screen, like those of an ordinary 24-inch monitor, or less data.
 
 ### What "380 px" means here
 
-The limit is counted in CSS pixels, the unit web pages are laid out in, and includes the white margin the code needs. A
-high-density screen draws a CSS pixel with four or nine physical ones, which makes the code sharper, not wider. If your
-limit is meant in physical pixels, turn on *Fine tune › Count the 380 px in physical screen pixels*.
+The picture has 380 × 380 pixels, and the sender shows it 380 CSS pixels wide, the unit web pages are laid out in. A high-density screen draws
+each of these pixels with four or nine physical ones; the picture does not carry more because of that.
 
 ## Use the scanner page
 
-The iPhone needs iOS 17 or later. The page has to come from an `https://` address, because Safari gives the camera to no other.
-GitHub Pages does this free of charge for a public repository, and it can be switched on from the iPhone:
+The iPhone needs iOS 16.4 or later. For the camera, the page has to come from an `https://` address, because Safari gives the camera to no
+other. GitHub Pages does this free of charge for a public repository, and it can be switched on from the iPhone:
 
 1. In Safari, sign in to GitHub and open <https://github.com/ba5eem/100kb/settings/pages>. Signed out, it is a 404.
 2. Under *Build and deployment*, choose *Deploy from a branch*, then `main` and `/ (root)`, and save.
-3. After a few minutes, both pages are at <https://ba5eem.github.io/100kb/>. With a free GitHub account, making the repository
-   private takes them offline again.
+3. After a few minutes, the pages are at <https://ba5eem.github.io/100kb/>. With a free GitHub account, making the repository private takes
+   them offline again.
 
-Then open that address in Safari and tap **Scan**, and on the other screen **Send**. Apps that show web pages themselves often
-have no camera for them.
-
-The page also reads the code from a video, which helps where the camera is not available. A screen recording of the sender page
-works too, so a single iPhone is enough to try it out. Record for at least twice the scan time that stands below the code. Once it
-is open, the page needs no network.
+Then open that address in Safari and tap **Scan**, and on the other screen **Send**. Apps that show web pages themselves often have no
+camera for them; photos and screenshots work there too. Once it is open, the page needs no network.
 
 ## Install the app
 
@@ -82,36 +102,50 @@ The app asks for the camera and for nothing else. It contains no networking code
 
 ## What has been tested, and what has not
 
-- The real sender page, filmed by a simulated camera (blur, noise, perspective, rolling shutter), is rebuilt byte for byte by the
-  core of the app and by the scanner page.
-- Safari itself, on a simulated iPhone with iOS 18, 26 and 27, receives the sample with the scanner page: from a stand-in for the
-  camera, from recordings like those of the Camera app, and from the phone's recording of its own screen while that showed the
-  sender page.
-- Apple's own QR reader, which the app uses, reads every preset on macOS, and rebuilds the filmed transfers.
-- The app itself receives the 100 KiB sample in the iOS Simulator, with a filmed transfer in place of the camera.
-- **Not tested: a real iPhone pointed at a real screen.** Focus, zoom and exposure can only be judged there. *Details* on the page
-  and the (i) button in the app show what the camera and the reader are doing.
-- Not tested on an iPhone either: saving from the page through the share sheet, and choosing a video from the photo library. Try both
-  once with the built-in sample before you rely on them.
+**No real iPhone has been pointed at a real screen yet.** Everything so far is software against software:
+
+- **Screenshots are read** bit for bit at every pixel density, also in Safari on simulated iPhones with iOS 18, 26 and 27.
+- **Simulated photos are read** by the scanner page and by the app in the iOS Simulator. The simulated camera has a lens that blurs, a sensor
+  with a colour mosaic and noise, a hand that is never quite straight, and the processing of a phone. This is what the full 100 KB took:
+
+  | what the simulated camera does | camera pixels per pixel of the picture | photos needed |
+  | --- | --- | --- |
+  | an iPhone 15 or later at 2x, in front of a computer or a tablet | 4.6 to 6.5 | 1 |
+  | an older iPhone, in front of a 24-inch monitor | 5.5 | 1 |
+  | in front of the screen of another phone | 5 | 1 |
+  | it loses as much colour as iPhones did in videos of other colourful codes | 5.2 | 3 |
+  | it loses as much colour as iPhones did in photos of such codes | 6.6 | 5 |
+
+- **A real camera can still be worse** than all of these. Then less data helps most: a picture with 34 KB needs a third of the signal. And a
+  scan that does not get there can teach the reader: *Save test pictures* in the scanner saves what the camera has seen, and
+  [`still/sim/measure.py`](still/sim/measure.py) shows how much of the picture arrived in it, and what other settings would make of it.
 
 ## Development
 
+The page builds and the JavaScript tests need Node 22. The reader is written in C and compiled twice: into the app, and with clang and lld 18
+into the WebAssembly file that the page uses, which is committed.
+
 ```sh
 npm ci
-npm test                                   # both pages and the format
-npm run build                              # writes the two pages, sender/dist and scanner/dist
-swift test --package-path ios/AGQRKit      # the app's core; also runs on Linux
-ruby tools/gen_xcodeproj.rb                # after adding or removing app files (gem install xcodeproj -v 1.28.1)
+npm test                                      # both formats, both senders, both scanners, without a browser
+npm run build                                 # rebuilds the four pages; their dist files are committed
+swift test --package-path still               # the reader and the logic of the app around it; also runs on Linux
 ```
 
-With Playwright, and a Python that has `tools/sim/requirements.txt` installed:
+Whole transfers need Playwright, and a Python that has `still/sim/requirements.txt` installed, named by `AGQR_PYTHON`:
 
 ```sh
-node tools/sim/check-sender.mjs            # width, pixel accuracy, timing and behaviour of the sender page
-node tools/sim/check-scanner.mjs           # sender page → simulated camera or recording → scanner page
-node tools/sim/e2e.mjs                     # sender page → simulated camera → the app's core
+node still/sender/test/check-page.mjs         # the picture, pixel by pixel, on many windows and screens
+node still/scanner/test/check-camera.mjs      # simulated camera → scanner page; check-photos, check-page and others are beside it
 ```
 
-Four workflows run on GitHub: *CI* on Linux for every pull request, and *Vision*, *iOS app* and *Safari* on macOS when their files
-change. They do nothing while the repository is private, where macOS minutes are dear; on a public one they are free. After making it
-private, do not start an old run again: GitHub would treat it as public still, and count its minutes.
+To see what a camera makes of a picture:
+
+```sh
+node still/sim/draw.mjs --test-file picture                             # picture.png, and picture.bin with what is in it
+python3 still/sim/shoot.py picture.png photos --preset film --shots 5   # photographs it
+node still/sim/read-shots.mjs photos picture.bin                        # reads the photos
+```
+
+`ruby tools/gen_xcodeproj.rb` writes the Xcode project. The checks on GitHub run all of this, and on Macs also Safari and the app in the iOS
+Simulator, but only while the repository is public, where that costs nothing.

@@ -57,9 +57,10 @@ export function zlibStored(bytes) {
 
 /**
  * @param {Uint8Array | Uint8ClampedArray} rgba  4 bytes for each pixel, row by row; the fourth is left out
+ * @param {(bytes: Uint8Array) => Uint8Array} [zlib]  makes a zlib stream of what it is given
  * @returns {Uint8Array} a PNG file with 8 bits for each of red, green and blue
  */
-export function encodePng(rgba, width, height) {
+export function encodePng(rgba, width, height, zlib = zlibStored) {
   if (rgba.length !== width * height * 4) throw new RangeError('the pixels do not fit the size');
   const rows = new Uint8Array(height * (1 + width * 3)); // each row begins with a 0: "not filtered"
   let o = 0;
@@ -76,7 +77,7 @@ export function encodePng(rgba, width, height) {
   writeU32(header, 4, height);
   header[8] = EIGHT_BITS;
   header[9] = RED_GREEN_BLUE;
-  const parts = [Uint8Array.from(SIGNATURE), chunk('IHDR', header), chunk('IDAT', zlibStored(rows)), chunk('IEND', new Uint8Array(0))];
+  const parts = [Uint8Array.from(SIGNATURE), chunk('IHDR', header), chunk('IDAT', zlib(rows)), chunk('IEND', new Uint8Array(0))];
   const file = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let at = 0;
   for (const part of parts) {

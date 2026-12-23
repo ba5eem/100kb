@@ -1,11 +1,13 @@
 // Draws the picture of a file, as the sender page does.
 //
-//   node still/sim/draw.mjs file out        writes out.png, and out.bin with the payload that a reader must find in it
+//   node still/sim/draw.mjs file out            writes out.png, and out.bin with the payload that a reader must find in it
 //   node still/sim/draw.mjs --test-file out     the same for the file that the sender page shows when it opens
+//
+// still/example.png is the picture of that test file.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { deflateRawSync } from 'node:zlib';
+import { constants, deflateRawSync, deflateSync } from 'node:zlib';
 import { SIDE, drawPicture } from '../js/lux.js';
 import { MAX_PAYLOAD, packPayload } from '../js/payload.js';
 import { encodePng } from '../sender/src/png.js';
@@ -22,6 +24,8 @@ if (!fits) {
   console.error(`${file} needs ${needed} bytes, and the largest picture holds ${MAX_PAYLOAD}`);
   process.exit(1);
 }
-writeFileSync(`${out}.png`, encodePng(drawPicture(classIndex, payload), SIDE, SIDE));
+// There is nothing in it that repeats, so only the lengths of the codes can save something.
+const compress = (rows) => deflateSync(rows, { level: 9, strategy: constants.Z_HUFFMAN_ONLY });
+writeFileSync(`${out}.png`, encodePng(drawPicture(classIndex, payload), SIDE, SIDE, compress));
 writeFileSync(`${out}.bin`, payload);
 console.log(`${out}.png: class ${classIndex}, ${payload.length} bytes`);

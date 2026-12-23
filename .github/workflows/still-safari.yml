@@ -1,0 +1,69 @@
+# The pages of the still picture in Safari on an iPhone of the iOS Simulator: the phone opens the sender page and takes a screenshot of
+# itself, and the scanner page gets the 100 KiB out of it; then out of simulated photos, and out of a stand-in for the camera. This needs
+# a Mac, so it runs on macOS runners.
+#
+# They are free on a public repository and dear on a private one, where this workflow does nothing. It only runs when one of the built
+# pages or the check changes, and a newer push cancels an older run.
+# It reacts to `push`, not `pull_request`: a pull request's path filter looks at everything the pull request has changed so far, so
+# every later push would run it again.
+
+name: Safari, still picture
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"] # a pushed tag would run this whatever has changed
+    paths:
+      - "still/*/dist/**"
+      - "still/sim/safari-check.mjs"
+      - "still/sim/safari-probe.js"
+      - ".github/workflows/still-safari.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: still-safari-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pages:
+    name: Lux pages on iOS ${{ matrix.ios }}
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ios: "18", runner: macos-15 }
+          - { ios: "26", runner: macos-15, xcode: Xcode_26.3 } # machines with macos-26 are often not to be had
+          - { ios: "27", runner: xcode-27 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Choose the Xcode with this iOS
+        if: ${{ matrix.xcode }}
+        run: sudo xcode-select --switch "/Applications/${{ matrix.xcode }}.app"
+
+      - name: Photograph the picture of the test file with the simulated camera
+        run: |
+          npm ci --ignore-scripts
+          python -m pip install --quiet -r still/sim/requirements.txt
+          node still/sim/draw.mjs --test-file "$RUNNER_TEMP/picture"
+          python still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/photos" --preset quad --shots 4 --frame 4032x3024 --jpeg 90
+
+      - name: The pages work in Safari
+        run: node still/sim/safari-check.mjs --ios ${{ matrix.ios }} --shots "$RUNNER_TEMP/screenshots" "$RUNNER_TEMP"/photos/*.jpg
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: still-screenshots-ios-${{ matrix.ios }}
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+          retention-days: 30

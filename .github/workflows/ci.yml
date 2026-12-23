@@ -1,6 +1,6 @@
-# Everything that can be checked without Apple hardware: both pages, the protocol in both languages, and whole
-# transfers through a simulated phone camera. Linux runners only, and only while the repository is public, where
-# they are free.
+# Everything that can be checked without Apple hardware: the pages and the format of the still picture, those of the
+# animated code, and whole transfers of both through simulated phone cameras. Linux runners only, and only while the
+# repository is public, where they are free.
 
 name: CI
 
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   core:
-    name: Pages, protocol and Swift core
+    name: Formats, pages and Swift cores
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -36,8 +36,12 @@ jobs:
       - name: JavaScript tests
         run: npm test
 
-      - name: The committed pages and test vectors are what the sources produce
+      - name: What is generated and committed is what the sources produce
         run: |
+          node still/graphs/build-tables.mjs --check
+          still/core/build-wasm.sh --check
+          node still/sender/build.mjs --check
+          node still/scanner/build.mjs --check
           node sender/build.mjs --check
           node scanner/build.mjs --check
           node tools/gen-vectors.mjs --check
@@ -45,6 +49,7 @@ jobs:
       - name: Swift tests
         run: |
           swift --version
+          swift test --package-path still
           swift test --package-path ios/AGQRKit
 
       - name: The committed Xcode project is what the generator writes
@@ -53,8 +58,40 @@ jobs:
           gem install --user-install --no-document xcodeproj -v 1.28.1
           ruby tools/gen_xcodeproj.rb --check
 
+  still-picture:
+    name: Still picture, from page to page
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Browser and camera simulator
+        run: |
+          npm ci
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -r still/sim/requirements.txt
+
+      - name: The sender page shows the picture pixel by pixel, whatever the window and the screen
+        run: node still/sender/test/check-page.mjs
+
+      - name: The scanner page with a pretended phone, with photos, and with a simulated camera
+        run: |
+          export AGQR_PYTHON="$RUNNER_TEMP/venv/bin/python"
+          for check in page advice trouble photos camera; do
+            echo "== check-$check"
+            node "still/scanner/test/check-$check.mjs"
+          done
+
   end-to-end:
-    name: Sender page to simulated camera to scanner
+    name: Animated code, from page to scanner
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30

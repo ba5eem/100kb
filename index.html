@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AirGap QR</title>
-<meta name="description" content="Moves a file from any screen to an iPhone as an animated QR code.">
+<title>Lux</title>
+<meta name="description" content="A file of up to 100 KB in one still picture of 380 by 380 pixels, which an iPhone reads off a screen.">
 <meta name="theme-color" content="#e9ecef">
-<!-- The start page when GitHub Pages serves this repository. It only leads to the two built pages. -->
+<!-- The start page when GitHub Pages serves this repository. It only leads to the built pages. -->
 <style>
 /* The colours are those of the two pages: the sender is light, the scanner dark. */
 * { box-sizing: border-box; }
@@ -29,43 +29,48 @@ nav svg { flex: none; width: 48px; height: 48px; fill: none; stroke: currentColo
 .scan { background: #0f1316; color: #f3f5f7; }
 .send { background: #ffffff; }
 footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid #c3c9d0; color: #4f5a65; }
+footer p + p { margin-top: 12px; }
 @media (prefers-reduced-motion: reduce) { nav a { transition: none; } }
 </style>
 </head>
 <body>
 <main>
-  <h1>AirGap QR</h1>
-  <p>Moves a file from any screen to an iPhone as an animated QR code. No network between them, no cable, nothing to install.</p>
+  <h1>Lux</h1>
+  <p>A file of up to 100 KB in one still picture of 380 × 380 pixels. An iPhone reads it off the screen. No network between them, no cable, nothing to install.</p>
   <nav>
-    <a class="scan" href="scanner/dist/agqr-scanner.html">
+    <a class="scan" href="still/scanner/dist/lux-scanner.html">
       <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M3 15V3h12M33 3h12v12M45 33v12H33M15 45H3V33"/></svg>
       <span><b>Scan</b> On the iPhone, in Safari</span>
     </a>
-    <a class="send" href="sender/dist/agqr-sender.html">
-      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 5h13v13H5zM30 5h13v13H30zM5 30h13v13H5zM27 30h9M36 27v9M43 39v7M27 43h10"/></svg>
-      <span><b>Send</b> On the screen that shows the code</span>
+    <a class="send" href="still/sender/dist/lux-sender.html">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M3 3h42v42H3z"/><path d="M17 17h14v14H17z"/></svg>
+      <span><b>Send</b> On the screen that shows the picture</span>
     </a>
   </nav>
 
-  <h2>With two screens</h2>
-  <ol>
-    <li>On a computer, a tablet or a second phone, open <b id="address">this page</b> too, and tap Send. It starts with a sample of 100 KiB; you can choose your own file.</li>
-    <li>On the iPhone, tap Scan and start the camera.</li>
-    <li>Fit the whole code inside the square, from at least 25 cm (10 inches) away, and hold still until the file is there. The sample takes about 10 seconds.</li>
-  </ol>
-
   <h2>To try it with only an iPhone</h2>
   <ol>
-    <li>Tap Send. If the code does not move, tap Play.</li>
-    <li>Start a screen recording from Control Center and go back to the moving code. Stop the recording after 15 seconds, or after twice the scan time below the code if that is longer.</li>
-    <li>Come back here, tap Scan, then Choose a recording, then Photo Library, and pick the video. The iPhone may need a moment to prepare it.</li>
+    <li>Tap Send. The picture that appears holds a test file of 100 KiB.</li>
+    <li>Take a screenshot of it: press the side button and the volume up button together.</li>
+    <li>Come back here, tap Scan, then Choose a photo, then Photo Library, and pick the screenshot. The file is there after a few seconds.</li>
   </ol>
-  <p>If Control Center has no button for it, touch and hold the background there, tap Add a Control, then Screen Recording. On iOS 17, it is in Settings, under Control Center.</p>
+
+  <h2>With two screens</h2>
+  <ol>
+    <li>On a computer, a tablet or a second phone, open <b id="address">this page</b> too, and tap Send. It starts with the test file; you can choose your own.</li>
+    <li>Set that screen to full brightness, and turn off Night Shift and other night modes.</li>
+    <li>On the iPhone, tap Scan and start the camera.</li>
+    <li>Hold the iPhone straight over the picture so that it fills the square, about 15 to 20 cm (6 to 8 inches) away, and hold still until the signal is complete.</li>
+  </ol>
+  <p>A full picture asks a lot of a camera. If the signal does not get there, try less data first, such as a short text: the less a picture holds, the easier it is to read.</p>
 
   <h2>For a computer that stays offline</h2>
-  <p><a href="sender/dist/agqr-sender.html" download>Download the sender page</a>, copy the file to that computer, and open it in a browser. It needs nothing else.</p>
+  <p><a href="still/sender/dist/lux-sender.html" download>Download the sender page</a>, copy the file to that computer, and open it in a browser. It needs nothing else.</p>
 
-  <footer>Files are read and put together in the page and sent nowhere. <a href="https://github.com/ba5eem/100kb">Source code and format</a></footer>
+  <footer>
+    <p>Files are read and put together in the page and sent nowhere. <a href="https://github.com/ba5eem/100kb">Source code and format</a></p>
+    <p>The earlier version, an animated QR code, takes longer and asks less of the camera: <a href="scanner/dist/agqr-scanner.html">scan</a> or <a href="sender/dist/agqr-sender.html">send</a>.</p>
+  </footer>
 </main>
 <script>
 // To be typed on the other device. Safari on the iPhone shows only the first part of it.
