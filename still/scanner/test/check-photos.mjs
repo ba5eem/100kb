@@ -167,7 +167,6 @@ await run('files', {
       [[nothing], 'No picture was found in that photo'],
       [[small], 'The picture is too small in the screenshot'],
       [[zoomed], 'The screenshot is not sharp enough'],
-      [[other], 'The last photo does not fit the others'],
       [[nothing, paths.broken], 'No picture was found in these photos'],
     ]) {
       await choose(...chosen);
@@ -176,6 +175,13 @@ await run('files', {
       check(await frame.isVisible('#photos-label'), 'there is no way to choose another one');
     }
     await shot('nothing');
+    // What was read before belongs to another picture, and does not get in the way of this one.
+    await choose(zoomed);
+    await settled();
+    await choose(other);
+    await receives(NOTE, 'note ключ.txt');
+    await frame.click('#again');
+    await frame.click('#again');
     await choose(paths.pdf, nothing, picture, nothing);
     await receives(NOTE, 'note ключ.txt');
     await shot('result');

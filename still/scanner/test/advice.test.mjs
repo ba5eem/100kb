@@ -38,31 +38,37 @@ test('one advice for each situation', () => {
   assert.equal(kind({ refused: 10 }), 'stuck');
 });
 
-test('photos that are refused may show another picture, but only when there are others', () => {
-  const tips = (count) => new Advisor().advise(view({ refused: 10, count }), 0).tips.join('\n');
-  assert.doesNotMatch(tips(0), /another picture/);
-  assert.match(tips(3), /^If this is another picture, tap Stop, then Start over\.$/m);
-});
-
 test('when the signal does not rise any more, the tips fit what is wrong', () => {
-  const tips = (changes) => new Advisor().advise(view({ sinceRise: 12, ...changes }), 0).tips.map((tip) => /^(Too much light|Move back|Move closer|Turn|Use a larger screen|Or show less)/.exec(tip)?.[0]);
+  const tips = (changes) => new Advisor().advise(view({ sinceRise: 12, ...changes }), 0).tips.map((tip) => /^(Too much light|Come closer|Wipe the lens|Turn|Use a larger screen|Or show less)/.exec(tip)?.[0]);
   assert.deepEqual(tips({ scale: 7 }), ['Turn', 'Or show less']);
-  assert.deepEqual(tips({ scale: 5.5 }), ['Move closer', 'Turn', 'Or show less']);
-  assert.deepEqual(tips({ scale: 4.5 }), ['Move closer', 'Turn', 'Use a larger screen', 'Or show less']);
-  assert.deepEqual(tips({ scale: 4.5, sharpness: null }), ['Move closer', 'Turn', 'Use a larger screen', 'Or show less']);
-  assert.deepEqual(tips({ scale: 5.5, sharpness: { red: 0.4, green: 0.5, blue: 0.4 } }), ['Move back', 'Turn', 'Or show less']);
+  assert.deepEqual(tips({ scale: 5.5 }), ['Come closer', 'Turn', 'Or show less']);
+  assert.deepEqual(tips({ scale: 4.5 }), ['Come closer', 'Turn', 'Use a larger screen', 'Or show less']);
+  assert.deepEqual(tips({ scale: 5.5, signal: 0.3 }), ['Come closer', 'Wipe the lens', 'Turn', 'Or show less']);
   assert.deepEqual(tips({ scale: 7, light: { red: 0.5, green: 0.5, blue: 0.5 } }), ['Too much light', 'Or show less']);
   assert.deepEqual(tips({ scale: 7, classIndex: 3 }), ['Turn', 'Or show less']);
   assert.deepEqual(tips({ scale: 7, classIndex: 4 }), ['Turn'], 'it is one of the easier ones already');
 });
 
-test('coming closer beats holding still while the signal is far from complete', () => {
-  assert.equal(kind({ count: 3, signal: 0.5 }), 'slow');
+test('another distance beats holding still while the signal is far from complete', () => {
+  assert.equal(kind({ count: 3, signal: 0.5 }), 'distance');
   assert.equal(kind({ count: 2, signal: 0.5 }), 'reading', 'the first photos are often taken on the way');
   assert.equal(kind({ count: 3, signal: 0 }), 'reading', 'not known yet');
   assert.equal(kind({ count: 3, signal: 0.8 }), 'reading', 'a few more photos will do');
+  assert.equal(kind({ count: 8, signal: 0.8 }), 'distance', 'they have not');
+  assert.equal(kind({ count: 8, signal: 0.95 }), 'reading');
   assert.equal(kind({ count: 3, signal: 0.5, scale: 6.5 }), 'reading', 'it is close enough');
   assert.equal(kind({ count: 12, signal: 0.5, sinceRise: 10 }), 'stuck');
+  // In small steps the signal could go on rising for minutes.
+  for (const scale of [5, 6.5]) assert.equal(kind({ count: 20, signal: 0.8, scale }), 'stuck');
+  assert.equal(kind({ count: 20, signal: 0.95 }), 'reading');
+});
+
+test('whoever cannot come closer is told to stay', () => {
+  const advisor = new Advisor();
+  const detail = (now) => advisor.advise(view({ scale: 3.9, nearest: 0.24 }), now).detail;
+  assert.match(detail(0), /at least 24 cm \(9 inches\) away/);
+  assert.match(detail(5.8), /at least 24 cm/);
+  assert.match(detail(6.2), /as close as the picture stays sharp, then hold still/);
 });
 
 test('how close the phone may come', () => {
@@ -97,8 +103,8 @@ test('at a limit the advice does not change back and forth', () => {
 test('the words are short, plain and calm', () => {
   const all = [
     { isPaused: true }, { isStarting: true }, { hasFailed: true }, { scale: 0, count: 0, missingFor: 1 }, { scale: 0, missingFor: 9 }, { missingFor: 2 }, { scale: 3 }, { scale: 3, zoom: 1 },
-    { refused: 3 }, { refused: 12 }, { sharpness: { red: 0.7, green: 0.8, blue: 0.2 } }, {}, { count: 5, signal: 0.4 }, { sinceRise: 12, scale: 4.5 }, { sinceRise: 12, scale: 8 },
-    { sinceRise: 12, scale: 4.5, nearest: 0 }, { sinceRise: 12, sharpness: { red: 0.5, green: 0.5, blue: 0.5 }, light: { red: 0.5, green: 0.5, blue: 0.5 } },
+    { refused: 3 }, { refused: 12 }, { sharpness: { red: 0.7, green: 0.8, blue: 0.2 } }, {}, { count: 5, signal: 0.4 }, { sinceRise: 12, scale: 4.5, signal: 0.3 }, { sinceRise: 12, scale: 8 },
+    { count: 25, signal: 0.8 }, { sinceRise: 12, sharpness: { red: 0.5, green: 0.5, blue: 0.5 }, light: { red: 0.5, green: 0.5, blue: 0.5 } },
   ];
   for (const changes of all) {
     const { title, detail = '', tips = [] } = new Advisor().advise(view(changes), 0);

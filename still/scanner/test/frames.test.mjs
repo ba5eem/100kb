@@ -142,20 +142,21 @@ test('one photo at a time, always the newest frame, untouched', async () => {
   assert.equal(sent.length, 2, 'nothing is taken after stop()');
 });
 
-test('once the picture is found only the part around it is read, and all of the finder again after two misses', async () => {
-  const { round, size } = start();
+test('once the picture is found only the part around it is read, and all of the finder again after a miss', async () => {
+  const { pump, round, size, video } = start();
   await round();
   assert.equal(size(), '300x300');
   await round();
   // from mark to mark 200, so 210 from edge to edge, and a tenth more on each side
   const [width, height] = size().split('x').map(Number);
   assert.ok(Math.abs(width - 252) <= 6 && Math.abs(height - 252) <= 6, size());
-  await round(false);
-  assert.notEqual(size(), '300x300');
-  await round(false);
-  assert.notEqual(size(), '300x300');
-  await round();
+  await video.show();
+  assert.equal(pump.current.isPart, true, 'a miss would only mean that the picture is somewhere else');
+  pump.answered(pump.current.id, null);
+  pump.release(pump.current.id);
+  await video.show();
   assert.equal(size(), '300x300');
+  assert.equal(pump.current.isPart, false);
 });
 
 test('while the zoom changes no photo is taken, and then the picture may be anywhere', async () => {

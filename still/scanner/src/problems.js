@@ -1,6 +1,6 @@
 // What the page says when something does not work, in words that say what to do.
 
-import { distance } from './advice.js';
+import { NIGHT, distance, isNightLight } from './advice.js';
 
 /** iOS 18 and 26 have them behind one more button than iOS 17 and 27. */
 const WEBSITE_SETTINGS = 'In Safari, tap the button beside the address, then the three dots if you see them, and under Website Settings';
@@ -65,16 +65,19 @@ const NEAREST = distance(0.2);
 
 /**
  * Why the photos did not bring the file.
- * @param {{state: string, scale: number, kind: string} | null} last  what became of the last photo in which there was a picture, see
- *        Reading.add(), and what kind of file it was; null when there was no picture in any
- * @param {{photos: number, count: number}} how  how many were chosen, and how many have been added up so far
+ * @param {{state: string, scale: number, kind: string, light?: object} | null} last  what became of the last photo in which there was a
+ *        picture, see Reading.add(), and what kind of file it was; null when there was no picture in any
+ * @param {object} how
+ * @param {number} how.photos      how many were chosen
+ * @param {number} how.count       how many have been added up so far
+ * @param {boolean} how.hasCamera  this page can use the camera
  */
-export function photoProblem(last, { photos, count }) {
+export function photoProblem(last, { photos, count, hasCamera }) {
   const kept = count ? ' What has been read so far is kept.' : '';
   if (!last) {
     return {
       title: photos === 1 ? 'No picture was found in that photo' : 'No picture was found in these photos',
-      detail: `All of it must be in the photo, with its four corners, sharp and without reflections.${kept}`,
+      detail: `Go closer, so that the picture fills most of the photo. All four corners must be in it, sharp and without reflections. In the Camera app, tap 2× first.${kept}`,
     };
   }
   if (last.kind === 'PNG') {
@@ -83,20 +86,15 @@ export function photoProblem(last, { photos, count }) {
       detail: `Show the picture with the Lux sender on the other screen, with the zoom of that page at 100 %, and take the screenshot again.${kept}`,
     };
   }
-  if (last.state !== 'added' && count) {
-    return {
-      title: 'The last photo does not fit the others',
-      detail: `It is too small or not sharp, or it shows another picture. For another picture, tap Start over and choose the photo again.${kept}`,
-    };
-  }
   if (last.scale < WANTED) {
     return { title: 'The picture is too small in the photo', detail: `Go closer, so that it fills most of the photo, but not closer than ${NEAREST}. In the Camera app, tap 2× first.${kept}` };
   }
+  if (last.light && isNightLight(last.light)) return { title: NIGHT.title, detail: `${NIGHT.detail} Then take the photo again.${kept}` };
   if (last.state !== 'added') return { title: 'The photo is not sharp enough', detail: `Hold the phone still, not closer than ${NEAREST}, and take it again.${kept}` };
   return {
     title: count === 1 ? 'One photo is not enough' : 'These photos are not enough yet',
     detail: count < MANY
-      ? `Choose more photos of the same picture, or go on with the camera.${kept}`
-      : `Go on with the camera, or show less on the other screen: a file of up to 32 KB is much easier to read.${kept}`,
+      ? `Take another one: as close as it stays sharp, with the other screen at full brightness and without reflections.${hasCamera ? ' Or go on with the camera.' : ''}${kept}`
+      : `${hasCamera ? 'Go on with the camera, or show' : 'Show'} less on the other screen: a file of up to 32 KB is much easier to read.${kept}`,
   };
 }

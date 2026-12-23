@@ -50,6 +50,16 @@ await run('advice', {
     await says('Move closer');
     await fits('closer');
     await shot('closer');
+    // whoever does so quickly leaves the part of the finder that is being read, and has not lost the picture
+    const heard = listen(2.5);
+    for (let size = 1.3; size < 2.3; size += 0.1) {
+      await frame.evaluate((n) => (window.scene.size = n), size);
+      await pause(70);
+    }
+    const words = await heard;
+    check(!words.some((title) => /Point|No picture/.test(title)), `it loses a picture that comes closer: ${words.join(' / ')}`);
+    await frame.evaluate(() => (window.scene.size = 1.3));
+    await says('Move closer');
     // at the limit it may not say one thing and then the other
     for (const size of [2.02, 1.98, 2.04, 1.99, 2.03]) {
       await frame.evaluate((n) => (window.scene.size = n), size);

@@ -44,6 +44,18 @@ test('a photo in, the file out', async () => {
   assert.equal(reading.measure(), null);
 });
 
+test('without more photos to come, the reader takes its time', () => {
+  const reader = fake([['add', ADDED, { count: 1 }], ['solve', false, { bits: 5 }], ['solve', false, { bits: 5 }]]);
+  const { solve } = reader;
+  const loops = [];
+  reader.solve = (n) => loops.push(n) && solve();
+  const reading = new Reading(reader);
+  reading.add(picture);
+  reading.solve();
+  reading.solve(true);
+  assert.deepEqual(loops, [3, 4]);
+});
+
 test('a file without a name is called after its hash', () => {
   const { payload: nameless } = packPayload({ content, name: '', mime: '' });
   const reader = fake([['add', ADDED, { count: 1 }], ['solve', true, { bits: 6.2 }]]);

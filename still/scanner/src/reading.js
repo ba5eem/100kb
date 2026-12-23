@@ -87,10 +87,11 @@ export class Reading {
 
   /**
    * Tries to get the content out of the photos so far. If something comes out that does not pass the check, everything starts over.
+   * @param {boolean} isPatient  takes a little longer, and gets it when it was close
    * @returns {{isDone: boolean, bits: number, need: number, file?: object, failure?: string}}  and the progress
    */
-  solve() {
-    const isDone = this.reader.solve();
+  solve(isPatient = false) {
+    const isDone = this.reader.solve(isPatient ? 4 : 3);
     const bits = number(this.reader.info.bits);
     const need = number(this.reader.info.need);
     const reached = need > 0 ? bits / need : 0;

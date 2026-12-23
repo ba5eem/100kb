@@ -2,7 +2,7 @@
 // in it. The photos and the file never leave the page.
 
 import workerSource from 'worker-source';
-import { inClaude, copyText, saveFile, waysToSave } from '../../../scanner/src/save.js';
+import { copyText, inClaude, isHomeScreenApp, saveFile, waysToSave } from '../../../scanner/src/save.js';
 import { screenKeeper } from '../../../sender/src/awake.js';
 import { Advisor, LIMITS } from './advice.js';
 import { Album, testPictures } from './album.js';
@@ -54,8 +54,8 @@ const els = {
   result: $('result'), details: $('details'), figures: $('figures'), report: $('report'), reportNote: $('report-note'), shots: $('shots'),
 };
 
-/** iPhone apps that show web pages leave out the word Safari, and give those pages no camera. */
-const inApp = /iPhone|iPad|iPod/.test(navigator.userAgent) && !/Safari\//.test(navigator.userAgent);
+/** iPhone apps that show web pages leave out the word Safari, and give those pages no camera. Pages on the Home Screen leave it out too. */
+const inApp = /iPhone|iPad|iPod/.test(navigator.userAgent) && !/Safari\//.test(navigator.userAgent) && !isHomeScreenApp;
 
 const state = {
   phase: 'idle', // 'idle', 'opening' (the camera), 'scanning', 'photos' (from the library) or 'done'
@@ -178,7 +178,8 @@ function onAdded(answer) {
   keepLast(stats.addMs, answer.ms);
   stats.photos[outcome]++;
   if (outcome === 'nothing') {
-    state.missingSince = state.missingSince || performance.now() - answer.ms;
+    // Whoever comes closer leaves the part of the finder where the picture was before. The next photo shows all of it.
+    if (!(photo && photo.isPart)) state.missingSince = state.missingSince || performance.now() - answer.ms;
     return;
   }
   state.missingSince = 0;
@@ -305,7 +306,11 @@ async function readPhotos(files) {
 
   /** Reads one photo. Resolves with what became of it, or with nothing when all is over: the content is out, or somebody has tapped Stop. */
   const readOne = async (file) => {
-    const { picture, area, scale, size, kind } = await photoReader.read(file, { search, show: showPhoto });
+    const show = (...photo) => {
+      if (isOver()) throw new Error('stopped');
+      showPhoto(...photo);
+    };
+    const { picture, area, scale, size, kind } = await photoReader.read(file, { search, show });
     if (isOver()) return null;
     stats.photo = { kind, size, scale };
     if (!picture) {
@@ -330,14 +335,14 @@ async function readPhotos(files) {
   let last = null; // the last photo with the picture
   let opened = 0; // how many photos could be opened
   let problem = ''; // why the last one that could not be opened could not
-  let isTried = true; // for the content, with all photos so far
+  let isWorthIt = false; // there is something that has not been tried with all patience
   for (const [index, file] of files.entries()) {
     state.photo = { index, count: files.length };
     showFound(null);
     render();
     try {
       let photo = await readOne(file);
-      // A screenshot is always good enough. If it does not fit what has been read so far, it shows another picture.
+      // A screenshot is always good enough. If it does not fit what has been read so far, that is of no use.
       if (photo && photo.kind === 'PNG' && ['seen', 'poor'].includes(photo.state) && photo.scale >= 1 && state.progress) {
         startOver();
         photo = await readOne(file);
@@ -345,14 +350,14 @@ async function readPhotos(files) {
       if (!photo) return;
       opened++;
       if (photo.state !== 'nothing') last = photo;
-      if (photo.state === 'added') isTried = photo.isSolving;
+      if (photo.state === 'added') isWorthIt = true;
     } catch (error) {
       if (isOver()) return;
       problem = error.code || 'unknown';
       phone.error = `photo: ${error.message}`;
     }
   }
-  if (!isTried) {
+  if (isWorthIt) {
     const id = newNumber();
     const answer = reader.remote.answer('solved', id);
     ask({ type: 'solve', id });
@@ -360,7 +365,7 @@ async function readPhotos(files) {
     if (isOver()) return;
   }
   const count = state.progress ? state.progress.count : 0;
-  stopAndSay(opened ? photoProblem(last, { photos: files.length, count }) : fileProblem(problem));
+  stopAndSay(opened ? photoProblem(last, { photos: files.length, count, hasCamera: !inApp }) : fileProblem(problem));
 }
 
 /** Where a point of a photo is in the finder, which shows all of it. */
@@ -527,8 +532,11 @@ function render() {
   }
   els.forget.hidden = isWorking;
 
-  const inVain = Math.max(state.refused, progress ? progress.sinceRise : 0); // photos in a row that did not bring the content closer
-  if (phase === 'scanning' && inVain >= LIMITS.stuckAfter) state.needsHelp = true;
+  if (phase === 'scanning') {
+    const { count, sinceRise } = progress || { count: 0, sinceRise: 0 };
+    const inVain = Math.max(state.refused, sinceRise); // photos in a row that did not bring the content closer
+    if (inVain >= LIMITS.stuckAfter || count >= LIMITS.slowForLong) state.needsHelp = true;
+  }
   const hasShots = album.shots.length > 0;
   els.offer.hidden = !(state.needsHelp && hasShots);
   els.shots.hidden = !hasShots;

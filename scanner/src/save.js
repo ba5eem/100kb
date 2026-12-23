@@ -22,7 +22,7 @@ if (inClaude) {
 }
 
 /** Opened from the Home Screen. A download there covers the page with a file view that has no way back. */
-const isHomeScreenApp = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+export const isHomeScreenApp = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
 const NOT_IN_CLAUDE = 'Claude cannot save files here. Open this page in Safari, or the scanner outside Claude, and scan again.';
 

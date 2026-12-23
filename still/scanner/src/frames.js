@@ -11,8 +11,6 @@ const PLANES = { NV12: 2, I420: 3 };
 
 /** The room around the picture that is read too, as a share of its width: the hand moves until the next frame. */
 const ROOM_AROUND = 0.1;
-/** After so many photos in a row without the picture, all of the finder is searched again. */
-const MISSES_BEFORE_ALL = 2;
 /** After so many frames in a row that could not be copied, or that do not show what the finder shows, the canvas takes over. */
 const FAILURES_BEFORE_CANVAS = 3;
 /** A copy takes some 20 ms. One that takes longer than this has failed. */
@@ -112,7 +110,6 @@ export class FramePump {
     this.turn = null; // how a frame lies in the finder, once that is known
     this.isRight = false; // a frame has been seen to show what the finder shows
     this.area = null; // the part of the frame to read; null: all that the finder shows
-    this.misses = 0; // photos in a row without the picture
 
     this.current = null; // the photo that is being copied, or that the reader has
     this.holds = 0; // reasons to take none for the moment
@@ -218,7 +215,6 @@ export class FramePump {
     await new Promise((resolve) => setTimeout(resolve, HOLD_AFTER_MS));
     this.holds--;
     this.area = null;
-    this.misses = 0;
   }
 
   paint() {
@@ -246,11 +242,11 @@ export class FramePump {
       this.current = null;
       return;
     }
-    const { data, frame, area, whole, finder } = photo;
+    const { data, frame, area, isPart, whole, finder } = photo;
     const now = performance.now();
     this.copyMs.push(now - mine.at);
     if (this.copyMs.length > 50) this.copyMs.shift();
-    Object.assign(mine, { at: now, area, whole, finder });
+    Object.assign(mine, { at: now, area, isPart, whole, finder });
     this.send(mine.id, { data, width: area.width, height: area.height, frame });
   }
 
@@ -281,7 +277,6 @@ export class FramePump {
     this.turn = null;
     this.isRight = false;
     this.area = null;
-    this.misses = 0;
   }
 
   /** The brightness and the colours of a frame, untouched. */
@@ -312,6 +307,7 @@ export class FramePump {
       return {
         data,
         area,
+        isPart: area !== all,
         finder,
         whole: { width, height },
         frame: { format, width: area.width, height: area.height, layout, ...coloursOf({ matrix, fullRange }) },
@@ -348,7 +344,8 @@ export class FramePump {
     this.format = { format: 'canvas', width, height };
     this.adapt(width, height);
     this.turn = 0;
-    const area = this.area || middleSquare(width, height);
+    const all = middleSquare(width, height);
+    const area = this.area || all;
     if (!this.canvas) {
       this.canvas = document.createElement('canvas');
       this.context = contextFor(this.canvas);
@@ -357,7 +354,7 @@ export class FramePump {
     if (this.canvas.height < area.height) this.canvas.height = area.height;
     this.context.drawImage(this.video, area.x, area.y, area.width, area.height, 0, 0, area.width, area.height);
     const { data } = this.context.getImageData(0, 0, area.width, area.height);
-    return { data: data.buffer, area, whole: { width, height }, ...sample(data, area.width, 4) };
+    return { data: data.buffer, area, isPart: area !== all, whole: { width, height }, ...sample(data, area.width, 4) };
   }
 
   /** Whether this photo shows something that the last one did not. */
@@ -380,13 +377,12 @@ export class FramePump {
     photo.at = performance.now();
     if (photo.isOutdated) return null;
     if (!marks) {
-      if (++this.misses >= MISSES_BEFORE_ALL) this.area = null;
+      this.area = null; // the next photo shows all of the finder
       return null;
     }
     const { area, whole, finder } = photo;
     const { width, height } = whole;
     const inFrame = marks.map(({ x, y }) => ({ x: x + area.x, y: y + area.y }));
-    this.misses = 0;
     this.isRight = true;
     this.area = areaAround(inFrame, width, height, ROOM_AROUND);
     if (this.turn === null && finder) this.turn = turnOf(inFrame, width, height, finder);

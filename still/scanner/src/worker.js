@@ -3,7 +3,7 @@
 // It is sent   { type: 'load', wasm }                   the reader's WebAssembly, once
 //              { type: 'add', id, picture }             picture: { data: ArrayBuffer, width, height, frame?, isLive? }, see
 //                                                       Reading.add(). isLive: it is from the camera
-//              { type: 'solve', id }                    tries for the content once more: no other photo follows by itself
+//              { type: 'solve', id }                    tries for the content with all patience: no other photo follows by itself
 //              { type: 'search', id, picture }          where is the picture? See Reading.search()
 //              { type: 'over' }                         forgets all photos
 //              { type: 'measure' }
@@ -47,8 +47,8 @@ function add({ id, picture }) {
   if (isSolving) solve({ id });
 }
 
-function solve({ id }) {
-  const solved = timed(() => reading.solve());
+function solve({ id }, isPatient = false) {
+  const solved = timed(() => reading.solve(isPatient));
   self.postMessage({ type: 'solved', id, isDone: false, ...solved }, solved.file ? [solved.file.bytes] : []);
   if (solved.isDone) measure();
 }
@@ -71,7 +71,7 @@ async function handle(message) {
   } else if (message.type === 'add') {
     add(message);
   } else if (message.type === 'solve') {
-    solve(message);
+    solve(message, true);
   } else if (message.type === 'search') {
     const { data, width, height } = message.picture;
     const { marks = null, error } = timed(() => ({ marks: reading.search({ data: new Uint8Array(data), width, height }) }));
