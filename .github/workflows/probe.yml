@@ -1,0 +1,36 @@
+# Temporary: finds out which of Apple's QR readers work inside the iOS Simulator.
+name: Probe
+on:
+  push:
+    paths: ["tools/probe/**", ".github/workflows/probe.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: |
+          npm ci --ignore-scripts >/dev/null
+          python -m pip install --quiet numpy opencv-python-headless
+          node tools/sim/render-frames.mjs --out "$RUNNER_TEMP/screens" --name sample-100KiB.bin --count 20
+          python tools/sim/camera.py "$RUNNER_TEMP/screens" --record "$RUNNER_TEMP/film" --sensor 1920x1080 --fps 30 --late-ms 200 --limit-seconds 1 --no-read
+          ls "$RUNNER_TEMP/film" | head -3
+      - name: Control, on macOS
+        run: |
+          swiftc -O tools/probe/main.swift -o "$RUNNER_TEMP/probe-mac"
+          "$RUNNER_TEMP/probe-mac" "$RUNNER_TEMP"/film/camera-00000[02].pgm
+      - name: In the Simulator
+        run: |
+          xcrun -sdk iphonesimulator swiftc -O -target arm64-apple-ios17.0-simulator tools/probe/main.swift -o "$RUNNER_TEMP/probe-sim"
+          xcrun simctl list runtimes | grep iOS
+          device=$(xcrun simctl list devices available -j | python -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k in sorted(d) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone")][-1])')
+          xcrun simctl boot "$device"; xcrun simctl bootstatus "$device" -b >/dev/null
+          xcrun simctl spawn "$device" "$RUNNER_TEMP/probe-sim" "$RUNNER_TEMP"/film/camera-00000[02].pgm
