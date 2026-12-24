@@ -8,6 +8,7 @@
 // or the newest of the version asked for. The pages are served from this machine under http://127.0.0.1, which Safari treats like https.
 
 import { build } from 'esbuild';
+import { PNG } from 'pngjs';
 import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -15,6 +16,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { ADDED } from '../js/reader.js';
+import { newReader } from '../test/pictures.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -25,6 +28,7 @@ mkdirSync(shots, { recursive: true });
 const photos = new Map(argv.map((path) => [`/photos/${basename(path)}`, path]));
 const LIMIT_SECONDS = 9 * 60; // for everything the scanner page does
 const PATIENCE_SECONDS = 7 * 60; // until Safari opens the first page: iOS 26 has taken 6 minutes on a machine with macOS 15
+const PAINT_SECONDS = 2 * 60; // from then until it is to be seen on the screen
 
 const run = promisify(execFile);
 const simctl = (seconds, ...args) => run('xcrun', ['simctl', ...args], { timeout: seconds * 1000, maxBuffer: 1 << 26 });
@@ -130,14 +134,26 @@ async function open(path) {
   }
 }
 
+async function showsPicture(path) {
+  const { width, height, data } = PNG.sync.read(readFileSync(path));
+  return (await newReader()).addRgba(data, width, height) === ADDED;
+}
+
 /** The phone shows the sender page and takes a screenshot of it. */
 async function shootSender() {
   await open('/sender');
   const { ratio, pixels, left, top, width, height } = await wait('sender', 60);
   if (left < 0 || top < 0 || top + width > height) throw new Error('the first screen of the sender page does not show all of the picture');
   if (!Number.isInteger(ratio) || pixels !== ratio) throw new Error(`a pixel of the picture takes ${pixels} pixels of a screen with ratio ${ratio}`);
-  await screenshot('sender');
-  photos.set('/photos/sender.png', join(shots, 'sender.png'));
+  const path = join(shots, 'sender.png');
+  const since = Date.now();
+  // A person looks at the screen first. On a new phone with much else to do, the page is ready long before Safari has painted it.
+  for (await screenshot('sender'); !(await showsPicture(path)); await screenshot('sender')) {
+    if (Date.now() - since > PAINT_SECONDS * 1000) throw new Error('the screen does not show the picture of the sender page');
+    console.log('the picture is not on the screen yet');
+    await pause(3000);
+  }
+  photos.set('/photos/sender.png', path);
 }
 
 let failures = 1;
