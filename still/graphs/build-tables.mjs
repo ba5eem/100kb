@@ -17,6 +17,8 @@ const tables = NAMES.map((name) => {
   const bits = level.length / COLUMNS_PER_BIT;
   if (Z !== CIRCULANT || kb + q !== level.length || edges.length !== kb) throw new Error(`${name}: not a graph of this format`);
   for (let w = 0; w < bits; w++) if (level.filter((l) => l === w).length !== COLUMNS_PER_BIT) throw new Error(`${name}: strengths are uneven`);
+  const isWithin = (value, count) => Number.isInteger(value) && value >= 0 && value < count;
+  if (!edges.flat().every(([layer, shift]) => isWithin(layer, q) && isWithin(shift, Z))) throw new Error(`${name}: a layer or a shift is out of range`);
   const layers = Array.from({ length: q }, () => []);
   edges.forEach((list, column) => list.forEach(([layer, shift]) => layers[layer].push(column, shift)));
   for (const layer of layers) if (new Set(layer.filter((_, i) => i % 2 === 0)).size !== layer.length / 2) throw new Error(`${name}: a column meets a layer twice`);
@@ -24,14 +26,21 @@ const tables = NAMES.map((name) => {
   const numbers = [bits, kb];
   for (let i = 0; i < level.length; i += 8) numbers.push(level.slice(i, i + 8).reduce((sum, w, j) => sum + (w << (2 * j)), 0));
   for (const layer of layers) numbers.push(layer.length / 2, ...layer);
-  return numbers;
+  return { numbers, pairs: edges.flat().length + 2 * q, widest: Math.max(...layers.map((layer) => layer.length / 2)) + 2 };
 });
+// What the reader needs room for. Each check bit meets two layers, its own and the next.
+const PAIRS = Math.max(...tables.map(({ pairs }) => pairs));
+const WIDEST = Math.max(...tables.map(({ widest }) => widest));
 
 const wrap = (text, width = 150) => text.replace(new RegExp(`(.{1,${width}})(,|$)`, 'g'), '$1$2\n').trimEnd();
 const NOTE = 'Made by still/graphs/build-tables.mjs from the graphs next to it. Do not edit.';
 
-const header = `// ${NOTE}\n#define LUX_CLASSES ${tables.length}\n${tables
-  .map((t, i) => `static const uint16_t lux_table${i}[${t.length}] = {\n${wrap(t.join(','))}};\n`)
+const header = `// ${NOTE}
+#define LUX_CLASSES ${tables.length}
+#define LUX_PAIRS ${PAIRS}  // the most pairs of a column and a layer that a code has, check bits included
+#define LUX_WIDEST ${WIDEST}  // the most columns that meet in a layer, its two check bits included
+${tables
+  .map(({ numbers }, i) => `static const uint16_t lux_table${i}[${numbers.length}] = {\n${wrap(numbers.join(','))}};\n`)
   .join('')}static const uint16_t *const lux_tables[LUX_CLASSES] = {${tables.map((_, i) => `lux_table${i}`).join(', ')}};\n`;
 
 const base64 = (numbers) => Buffer.from(Uint16Array.from(numbers).buffer).toString('base64');
@@ -40,7 +49,7 @@ const script = `// ${NOTE}
 // column (2 bits each, 8 to a number), then for each layer how many pairs it has, and the pairs: column, shift.
 
 const TEXTS = [
-${tables.map((t) => `  '${base64(t)}',`).join('\n')}
+${tables.map(({ numbers }) => `  '${base64(numbers)}',`).join('\n')}
 ];
 
 function unpack(text) {

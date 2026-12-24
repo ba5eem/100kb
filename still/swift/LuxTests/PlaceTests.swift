@@ -166,6 +166,19 @@ final class PlaceTests: XCTestCase {
             _ = next.rgba.withUnsafeBytes { scan.add(rgba: $0, width: next.width, height: next.height, stride: 4 * next.width, isFirst: true, at: 1) }
         }
         XCTAssertEqual(try outcomes(), [])
+        // And when the last photos of the first one were of no use, with a hand in front of it: they show it all the same.
+        var behindAHand = picture
+        behindAHand.cover(0.8)
+        reader.queue.sync {
+            scan.begin()
+            for step in 0..<3 { _ = picture.withPlanes(.nv12, bt601: true) { scan.add($0, at: 0.3 * Double(step)) } }
+            for step in 3..<8 { _ = behindAHand.withPlanes(.nv12, bt601: true) { scan.add($0, at: 0.3 * Double(step)) } }
+        }
+        XCTAssertEqual(try outcomes(), ["added", "added", "added", "poor"])
+        reader.queue.sync {
+            _ = next.rgba.withUnsafeBytes { scan.add(rgba: $0, width: next.width, height: next.height, stride: 4 * next.width, isFirst: true, at: 3) }
+        }
+        XCTAssertEqual(try outcomes(), [])
     }
 
     /// A file that is too large to be sent on is of no use to anybody.

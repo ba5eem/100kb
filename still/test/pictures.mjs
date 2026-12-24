@@ -138,6 +138,15 @@ export function covered({ data, width, height }, { share, colour }) {
   return { data: out, width, height };
 }
 
+/** The same photo with noise on every value, `sigma` steps of the 255 wide. From the same seed it is the same. */
+export function noisy({ data, width, height }, sigma, seed = 1) {
+  const out = Uint8ClampedArray.from(data);
+  let x = seed;
+  const next = () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) + 0.5) / 2 ** 32;
+  for (let i = 0; i < out.length; i++) if (i % 4 !== 3) out[i] += sigma * Math.sqrt(-2 * Math.log(next())) * Math.cos(2 * Math.PI * next());
+  return { data: out, width, height };
+}
+
 /** The same photo with moire, the coloured waves that the grids of screen and camera make together. From the same place they are the same. */
 export function wavy({ data, width, height }, strength = 45) {
   const out = Uint8ClampedArray.from(data);

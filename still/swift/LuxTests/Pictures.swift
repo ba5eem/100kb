@@ -85,6 +85,24 @@ struct TestPhoto {
         }
     }
 
+    /// The same from farther away: four fifths of its size, every pixel a mean of those around its place.
+    func fromFartherAway() -> TestPhoto {
+        var out = TestPhoto(empty: width * 4 / 5, height * 4 / 5)
+        for y in 0..<out.height {
+            for x in 0..<out.width {
+                let fx = (Double(x) + 0.5) * 1.25 - 0.5, fy = (Double(y) + 0.5) * 1.25 - 0.5
+                let x0 = max(0, min(width - 2, Int(fx))), y0 = max(0, min(height - 2, Int(fy)))
+                let u = max(0, min(1, fx - Double(x0))), v = max(0, min(1, fy - Double(y0)))
+                for c in 0..<3 {
+                    func pixel(_ i: Int, _ j: Int) -> Double { Double(rgba[4 * ((y0 + j) * width + x0 + i) + c]) }
+                    let value = (1 - u) * (1 - v) * pixel(0, 0) + u * (1 - v) * pixel(1, 0) + (1 - u) * v * pixel(0, 1) + u * v * pixel(1, 1)
+                    out.rgba[4 * (y * out.width + x) + c] = UInt8(value.rounded())
+                }
+            }
+        }
+        return out
+    }
+
     /// Something in front of the picture: a grey field around the middle that takes this share of its width.
     mutating func cover(_ share: Double) {
         let w = Int(Double(width) * share), h = Int(Double(height) * share)

@@ -81,9 +81,9 @@ await run('lost', {
   async steps({ page, frame, check, says, listen, shot }) {
     await frame.evaluate(() => Object.assign(window.scene, { picture: 'endless', size: 2.3 }));
     await frame.click('#camera');
-    await frame.waitForFunction(() => window.luxScanner.report().count >= 2, null, { timeout: 15000 });
+    await frame.waitForFunction(() => window.luxScanner.report().count >= 2, null, { timeout: 40000 }); // a try in between can take long
     await frame.evaluate(() => (window.scene.picture = ''));
-    await says('The picture is not found any more');
+    await says('The picture is not found any more', 40);
     // whoever tries the tips has to see whether the signal rises, also on a small phone
     for (const [width, height] of [[375, 548], [390, 664], [667, 331]]) {
       await page.setViewportSize({ width, height });
@@ -99,7 +99,9 @@ await run('lost', {
     await frame.evaluate(() => (window.scene.picture = ''));
     await frame.click('#camera');
     const words = await listen(3);
-    check(words.some((title) => title.startsWith(SEARCHING)) && !words.includes('Move closer'), `after a new start it says ${words.join(' / ')}`);
+    // a try that was under way at the stop is finished first, and the page says so until then
+    const isAtWork = (title) => title.startsWith(SEARCHING) || title === 'Still reading the photos from before';
+    check(words.some(isAtWork) && !words.includes('Move closer'), `after a new start it says ${words.join(' / ')}`);
   },
 });
 

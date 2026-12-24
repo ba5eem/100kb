@@ -4,8 +4,10 @@
     python3 still/sim/measure.py photos/ picture.bin --set TRUST=0.2 --set TRUST=0.2,REACH=18
 
 photos/ has a shots.json, as shoot.py and the scanner ("Save test pictures", unpacked) write it. picture.bin is the payload, see draw.mjs. The
-names of the settings are in ../core/solve.h. For each number of photos: how many bits per module the reader says it has got, how many
-it really has, and whether the content came out. Needs clang and numpy.
+names of the settings are in ../core/solve.h. For each number of photos: how many bits per module the reader says it has got from the light
+alone, how many it really has, how many it says in the end, when filter and error correction have helped each other, and whether the content
+came out. --effort is that of lux_solve: 4 by default, as for a photo after which no other follows, 3 as with the camera running. Needs clang
+and numpy.
 """
 
 import argparse
@@ -40,7 +42,7 @@ def pointer(array):
 
 
 def measure(job):
-    library, folder, payload, settings, loops = job
+    library, folder, payload, settings, effort = job
     lux = ctypes.CDLL(library)
     lux.lux_info.restype = lux.lux_chances.restype = ctypes.POINTER(ctypes.c_float)
     lux.lux_truth.restype = lux.lux_payload.restype = ctypes.POINTER(ctypes.c_uint8)
@@ -70,8 +72,8 @@ def measure(job):
         chances = np.ctypeslib.as_array(lux.lux_chances(), shape) * (1 - 2.0 * np.ctypeslib.as_array(lux.lux_truth(), shape))
         real = 3 * per_colour * (1 - np.log2(1 + np.exp(np.clip(-chances, -60, 60))).mean())
         says, scale = info[SAYS], info[SCALE]
-        done = lux.lux_solve(loops) == 1 and bytes(np.ctypeslib.as_array(lux.lux_payload(), (len(payload),))) == payload
-        rows.append(f'{scale:.1f} px, says {says:.2f}, has {real:.2f}{", read" if done else ""}')
+        done = lux.lux_solve(effort) == 1 and bytes(np.ctypeslib.as_array(lux.lux_payload(), (len(payload),))) == payload
+        rows.append(f'{scale:.1f} px, says {says:.2f}, has {real:.2f}, in the end says {info[SAYS]:.2f}{", read" if done else ""}')
     return rows
 
 
@@ -80,12 +82,12 @@ def main():
     parser.add_argument('photos', type=pathlib.Path)
     parser.add_argument('payload', type=pathlib.Path)
     parser.add_argument('--set', action='append', default=[], metavar='NAME=value,…')
-    parser.add_argument('--loops', type=int, default=3)
+    parser.add_argument('--effort', type=int, default=4)
     a = parser.parse_args()
     variants = [[]] + [[(n, float(v)) for n, v in (pair.split('=') for pair in text.split(','))] for text in a.set]
     with tempfile.TemporaryDirectory() as folder, multiprocessing.Pool(3, maxtasksperchild=1) as pool:
         library = build(folder)
-        for text, rows in zip(['as it is'] + a.set, pool.imap(measure, [(library, a.photos, a.payload.read_bytes(), v, a.loops) for v in variants])):
+        for text, rows in zip(['as it is'] + a.set, pool.imap(measure, [(library, a.photos, a.payload.read_bytes(), v, a.effort) for v in variants])):
             print(text)
             for k, row in enumerate(rows):
                 print(f'  {k + 1} photos: {row}')

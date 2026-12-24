@@ -44,6 +44,7 @@ def main():
     parser.add_argument('--preset', default='plain', choices=camera.PRESETS)
     parser.add_argument('--shots', type=int, default=1)
     parser.add_argument('--scale', type=float, help='camera pixels per pixel of the picture')
+    parser.add_argument('--defocus', type=float, help='how far out of focus: the radius, in camera pixels, of the disc that a point becomes')
     parser.add_argument('--frame', help='size of the whole camera frame, such as 4032x3024; without it only the part around the picture')
     parser.add_argument('--turn', type=int, default=0, choices=(0, 90, 180, 270), help='turns the camera')
     parser.add_argument('--seed', type=int, default=1)
@@ -57,6 +58,8 @@ def main():
     settings = dict(camera.PRESETS[a.preset])
     if a.scale:
         settings['scale'] = a.scale
+    if a.defocus:
+        settings['defocus'] = a.defocus
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     films, files = [], []

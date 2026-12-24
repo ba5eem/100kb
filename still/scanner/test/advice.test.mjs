@@ -6,7 +6,7 @@ const GOOD = { red: 0.8, green: 0.9, blue: 0.8 };
 const WHITE = { red: 0.24, green: 0.25, blue: 0.24 };
 const ORANGE = { red: 0.24, green: 0.18, blue: 0.11 };
 const view = (changes = {}) => ({
-  isPaused: false, isStarting: false, hasFailed: false, missingFor: 0, scale: 5, sharpness: GOOD, light: WHITE, refused: 0, count: 2, signal: 0.9, sinceRise: 0, classIndex: 0,
+  isPaused: false, isStarting: false, isBehind: false, hasFailed: false, missingFor: 0, scale: 5, sharpness: GOOD, light: WHITE, refused: 0, count: 2, signal: 0.9, sinceRise: 0, classIndex: 0,
   nearest: 0.15, zoom: 2, ...changes,
 });
 const kind = (changes) => new Advisor().advise(view(changes), 0).kind;
@@ -14,6 +14,9 @@ const kind = (changes) => new Advisor().advise(view(changes), 0).kind;
 test('one advice for each situation', () => {
   assert.equal(kind({ isPaused: true, isStarting: true }), 'paused');
   assert.equal(kind({ isStarting: true, scale: 0 }), 'starting');
+  assert.equal(kind({ isStarting: true, isBehind: true }), 'starting');
+  assert.equal(kind({ isBehind: true, scale: 0, missingFor: 0 }), 'behind', 'the reader is busy with a try from before the last stop: not "point the camera at it again"');
+  assert.equal(kind({ isBehind: true, hasFailed: true }), 'behind');
   assert.equal(kind({ hasFailed: true, count: 0 }), 'failed');
   assert.equal(kind({ scale: 0, count: 0, missingFor: 1 }), 'searching');
   assert.equal(kind({ scale: 0, count: 0, missingFor: 5 }), 'tips');
@@ -94,6 +97,16 @@ test('an advice stays long enough to be read, except when the camera itself stop
   assert.equal(advisor.advise(view(), 12.2).kind, 'reading');
 });
 
+test('that the reader is still busy with the photos from before is said no longer than it is true', () => {
+  const advisor = new Advisor();
+  const unread = { scale: 0 }; // nothing of this scan has been read yet
+  assert.equal(advisor.advise(view({ ...unread, isStarting: true, isBehind: true }), 10).kind, 'starting');
+  assert.equal(advisor.advise(view({ ...unread, isBehind: true }), 10.1).kind, 'behind');
+  assert.equal(advisor.advise(view(unread), 10.3).kind, 'lost', 'the reader has done with them, also when that took only a moment');
+  assert.equal(advisor.advise(view(), 10.5).kind, 'lost', 'what comes next stays to be read like any other advice');
+  assert.equal(advisor.advise(view(), 11.9).kind, 'reading');
+});
+
 test('at a limit the advice does not change back and forth', () => {
   const advisor = new Advisor();
   const said = [3.9, 4.1, 3.95, 4.3, 4.05, 4.2].map((scale, i) => advisor.advise(view({ scale }), 5 * i).kind);
@@ -119,7 +132,7 @@ test('a picture that was in view already is not called one that was never found'
 
 test('the words are short, plain and calm', () => {
   const all = [
-    { isPaused: true }, { isStarting: true }, { hasFailed: true }, { scale: 0, count: 0, missingFor: 1 }, { scale: 0, missingFor: 9 }, { missingFor: 2 }, { scale: 3 }, { scale: 3, zoom: 1 },
+    { isPaused: true }, { isStarting: true }, { isBehind: true }, { hasFailed: true }, { scale: 0, count: 0, missingFor: 1 }, { scale: 0, missingFor: 9 }, { missingFor: 2 }, { scale: 3 }, { scale: 3, zoom: 1 },
     { refused: 3 }, { refused: 12 }, { sharpness: { red: 0.7, green: 0.8, blue: 0.2 } }, {}, { count: 5, signal: 0.4 }, { sinceRise: 12, scale: 4.5, signal: 0.3 }, { sinceRise: 12, scale: 8 },
     { count: 25, signal: 0.8 }, { sinceRise: 12, sharpness: { red: 0.5, green: 0.5, blue: 0.5 }, light: { red: 0.5, green: 0.5, blue: 0.5 } },
   ];

@@ -53,7 +53,12 @@ export function fileProblem(code) {
 /** Why what came out of the picture is not a file, by the code of the EnvelopeError. */
 export function contentProblem(code) {
   if (code === 'version') return { title: 'This page is too old for that picture', detail: 'The sender uses a newer format. Open the scanner page that came with it.' };
-  return { title: 'There is no file in that picture', detail: 'It was read, but what came out did not pass the check. Make the picture again with the Lux sender.' };
+  // Seldom it is the photo and not the picture: two pictures of the largest size can differ in a dozen colour values only, and from a poor
+  // photo the reader can take one for the other. The check tells. So first once more, and only then a new picture.
+  return {
+    title: 'What came out is not a file',
+    detail: 'The picture was read, but what came out did not pass the check. Try once more. If it ends the same way, make the picture again with the Lux sender.',
+  };
 }
 
 /** Pixels of the photo for each pixel of the picture: with fewer, the person has to come closer. */

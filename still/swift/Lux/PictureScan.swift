@@ -74,6 +74,13 @@ public final class PictureScan: @unchecked Sendable {
     /// And after so many, the photos before them are of no use either, unless they have brought much of the signal: the reader starts over.
     /// Good ones stay, because whoever goes too close comes back in a moment.
     static let strangers = 12
+    /// Trying for the content takes seconds, and no camera frame is looked at in that time. The first frames are often taken while the phone
+    /// still comes closer. So after a frame from the camera it is tried only when the picture has so many pixels per module in it (the
+    /// fullest picture; others need less) and this sharpness in its best colour, or when so many photos have been added: then the person
+    /// cannot get closer. The scanner page has the same rule with the same numbers (scanner/src/advice.js and reading.js).
+    static let tryScale = 3.0
+    static let trySharpness = 0.3
+    static let tryAnyway = 8
 
     private let reader = LuxReader.shared
     private var tracker = FrameTracker()
@@ -87,6 +94,12 @@ public final class PictureScan: @unchecked Sendable {
     private var photos = 0
     private var arrived: [UInt8]?
     private var lastInView: Double?
+    /// A chosen photo is in the sum: its file is wanted, also when it has arrived before.
+    private var isChosen = false
+    /// One of the photos that were chosen together has been added: there is something to try with all patience when they end.
+    private var hasChosenToTry = false
+    /// The photo that was read last is a camera frame too small or too blurred to try for the content yet: see `tryScale`.
+    private var isHeldBack = false
 
     public init() {}
 
@@ -105,6 +118,8 @@ public final class PictureScan: @unchecked Sendable {
         coach = ScanCoach()
         strange = 0
         photos = 0
+        isChosen = false
+        hasChosenToTry = false
     }
 
     /// The picture that has already arrived is not in view any more. Nothing of it may count, be shown or be handed on with the next one.
@@ -132,7 +147,11 @@ public final class PictureScan: @unchecked Sendable {
         var info = reader.info
         let look = PictureLook(planes, corners: info.corners)
         tracker.note(corners: info.corners, width: planes.width, height: planes.height)
-        if outcome == .added, info.count == 1 { pictures = TestPictures() } // those before may show another picture
+        if outcome == .added, info.count == 1 { // those before may show another picture
+            pictures = TestPictures()
+            isChosen = false
+            hasChosenToTry = false
+        }
         if pictures.wants(outcome, at: now), let copy = planes.copy(of: area) {
             pictures.keep(.init(frame: copy, info: info, area: area, look: look, settings: settings, time: now))
         }
@@ -145,20 +164,33 @@ public final class PictureScan: @unchecked Sendable {
             info = reader.info
         }
         report.look = look
-        note(info, .init(
+        let view = ScanCoach.View(
             detail: enlargement > 0 ? info.scale / enlargement : info.scale,
             fill: Double(LuxReader.side) * info.scale / Double(max(1, min(planes.width, planes.height))),
             isEnlarged: enlargement > 1, blue: look?.cb
-        ), at: now)
+        )
+        note(info, view, at: now)
+        isHeldBack = info.outcome == .added && !PictureScan.isWorthATry(after: info)
 
         let isStrange = outcome == .poor || (outcome == .seen && info.scale >= ScanLimits.wantedDetail)
         strange = isStrange ? strange + 1 : 0
-        if strange >= PictureScan.doubts { leaveRepeat() }
+        if strange >= PictureScan.doubts, report.isRepeat {
+            leaveRepeat()
+            report.advice = ScanCoach().judge(info, view) // about what is in view now, not about the picture that has gone
+        }
         if strange >= PictureScan.strangers, coach.signal < ScanLimits.halfway {
             startOver()
             pictures.forgetAdded()
         }
         return report
+    }
+
+    /// Whether a camera frame that has just been added is worth a try for the content. See `tryScale`.
+    static func isWorthATry(after info: LuxInfo) -> Bool {
+        let scaleWanted = 1 + (tryScale - 1) * LuxReader.shared.fullness(ofClass: info.classIndex)
+        // A reader that does not say how sharp a photo is has not found it blurred.
+        let sharpest = info.sharpness.map { max($0.red, $0.green, $0.blue) } ?? 1
+        return info.scale >= scaleWanted && sharpest >= trySharpness || info.count >= tryAnyway
     }
 
     /// What the camera sees next has nothing to do with where the picture was before, in a photo for example.
@@ -173,7 +205,12 @@ public final class PictureScan: @unchecked Sendable {
     /// Adds a photo or a screenshot that was chosen from the library: 8 bits each of red, green, blue and one more byte.
     /// - Parameter isFirst: of the photos that were chosen together.
     public func add(rgba bytes: UnsafeRawBufferPointer, width: Int, height: Int, stride: Int, isFirst: Bool, at now: Double) -> ScanReport {
-        if isFirst { leaveRepeat() }
+        if isFirst {
+            leaveRepeat()
+            hasChosenToTry = false
+        }
+        isHeldBack = false // it is all there is: only the camera brings a better one by itself
+        let before = reader.info.count
         var outcome = PhotoOutcome.nothing
         for area in PhotoArea.searches(width: width, height: height) {
             outcome = timed(\.adding) { reader.add(rgba: bytes, width: width, height: height, stride: stride, area: area) }
@@ -181,11 +218,12 @@ public final class PictureScan: @unchecked Sendable {
         }
         let info = reader.info, view = ScanCoach.View(detail: info.scale)
         if outcome == .added {
-            arrived = nil // whoever chooses a photo wants what is in it, also when that has arrived before
-            if info.count == 1 { pictures.forgetAdded() }
+            isChosen = true // whoever chooses a photo wants what is in it, also when that has arrived before
+            hasChosenToTry = true
+            if info.count == 1 { if before > 0 { pictures = TestPictures() } else { pictures.forgetAdded() } }
         }
         report.look = nil
-        note(info, view, at: now)
+        note(info, view, isFromCamera: false, at: now)
         // About this one photo, and not kept calm for the eye like the advice on what the camera sees. One that was not added is judged by
         // itself: how far the others have come does not make it any better.
         switch outcome {
@@ -198,12 +236,16 @@ public final class PictureScan: @unchecked Sendable {
 
     // MARK: Solving
 
-    /// Tries to get the file out of the photos so far. nil when that has no chance yet.
-    /// - Parameter isLast: no more photos will follow, so everything is tried.
+    /// Tries to get the file out of the photos so far. nil when that has no chance yet, or when the last camera frame is not worth it.
+    /// - Parameter isLast: none of the photos that were chosen together will follow, so what they have added is tried with all patience.
+    ///   That happens once, however often it is asked for, and not at all when none of them was added: what the camera had seen before
+    ///   them has had its tries, or gets them when the camera goes on.
     public func solve(isLast: Bool = false) -> ScanReport? {
-        guard !report.isRepeat, report.info.outcome == .added && reader.isTimeToSolve || isLast && reader.hasUntriedPhotos else { return nil }
+        let isTime = isLast ? hasChosenToTry && reader.hasUntriedPhotos : report.info.outcome == .added && !isHeldBack && reader.isTimeToSolve
+        if isLast { hasChosenToTry = false } // they have ended: photos that are chosen later are judged by themselves
+        guard !report.isRepeat, isTime else { return nil }
         report.figures.solves += 1
-        let isDone = timed(\.solving) { reader.solve(loops: isLast ? 4 : 3) }
+        let isDone = timed(\.solving) { reader.solve(effort: isLast ? 4 : 3) }
         lastInView = nil // no frame was looked at in the meantime
         report.info = reader.info
         coach.noteSignal(report.info)
@@ -213,7 +255,7 @@ public final class PictureScan: @unchecked Sendable {
 
         do {
             let file = try LuxPayload.unpack(payload)
-            report.isRepeat = file.sha256 == arrived
+            report.isRepeat = !isChosen && file.sha256 == arrived
             // The picture that has already arrived stays in the reader, which then notices the next one at its first photo.
             if report.isRepeat { return report }
             report.ending = .file(file)
@@ -235,7 +277,7 @@ public final class PictureScan: @unchecked Sendable {
 
     // MARK: Steps
 
-    private func note(_ info: LuxInfo, _ view: ScanCoach.View, at now: Double) {
+    private func note(_ info: LuxInfo, _ view: ScanCoach.View, isFromCamera: Bool = true, at now: Double) {
         switch info.outcome {
         case .nothing: report.figures.nothing += 1
         case .seen: report.figures.seen += 1
@@ -245,7 +287,8 @@ public final class PictureScan: @unchecked Sendable {
             photos = info.count
         case .poor: report.figures.poor += 1
         }
-        coach.note(info, view, at: now)
+        // A photo from the library that was not added says nothing about what the camera sees next.
+        if isFromCamera || info.outcome == .added { coach.note(info, view, at: now) }
         lens.note(info)
         report.info = info
         report.detail = info.outcome == .nothing ? 0 : view.detail

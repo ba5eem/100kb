@@ -24,8 +24,13 @@ const REVIVE_AFTER = 2;
 const FROZEN_AFTER = 6;
 /** The first picture of a camera may take longer. */
 const STUCK_AFTER = 12;
-/** An old iPhone may need 20 seconds for a difficult picture. After so many seconds without an answer the reader is gone. */
+/**
+ * After so many seconds without an answer the reader is gone. A blurred picture can take it a minute on an old iPhone, but then it gives
+ * a sign of life every few seconds.
+ */
 const READER_GONE_AFTER = 60;
+/** A try for the content that takes longer than so many seconds is worth a word. */
+const LONG_TRY = 3;
 /** The reader starts over after a failure. After so many in a row it has no use. */
 const MOST_FAILURES = 3;
 /** A browser asks before it opens the camera. An answer that comes faster than this is its own. */
@@ -82,6 +87,7 @@ const state = {
 
   photo: { index: 0, count: 0 }, // which one of the chosen photos is being read
   askedAt: 0, // when the reader was last asked about one of them; 0: it owes no answer
+  tryingSince: 0, // when the reader said first that it is trying for the content and has a chance; 0: it is not
 };
 
 const reader = { remote: null, isBroken: false, failures: 0 };
@@ -121,6 +127,7 @@ function startReader() {
 function readerIsGone(reason) {
   if (reader.isBroken) return;
   reader.isBroken = true;
+  state.tryingSince = 0;
   if (reader.remote) reader.remote.end();
   phone.error = `reader: ${reason}`;
   if (state.phase === 'done') return; // the file is there, and stays
@@ -140,12 +147,15 @@ function startOver() {
   stats = newStats();
   Object.assign(state, {
     from: newNumber(), isOver: false, progress: null, last: null, missingSince: 0, refused: 0, failure: '', failedAt: -Infinity, needsHelp: false, file: null,
+    tryingSince: 0,
   });
 }
 
 function onAnswer(answer) {
-  state.askedAt = 0;
+  // After a sign of life there is still an answer to come.
+  state.askedAt = answer.type === 'working' && state.askedAt ? performance.now() : 0;
   if (answer.type === 'added') onAdded(answer);
+  else if (answer.type === 'working') onWorking(answer);
   else if (answer.type === 'solved') onSolved(answer);
   else if (answer.type === 'measured') stats.measured = answer.report;
   if (answer.error) onReaderFailure(answer);
@@ -204,9 +214,18 @@ function keep({ state: outcome, marks, scale, match, light, sharpness, kept }, {
   for (const data of album.keep({ ...kept, marks, origin: area, facts }, outcome === 'added')) pump.takeBack({ ...kept, data });
 }
 
+/** A try for the content takes long, with a blurred photo for example: this is how far it has come. See Reading.solve(). */
+function onWorking({ id, count, signal, sinceRise }) {
+  if (state.pump) state.pump.stillAtWork(); // also when it is a photo from before the last stop that keeps the reader busy
+  if (id < state.from || state.phase === 'done') return;
+  state.progress = { count, signal, sinceRise };
+  state.tryingSince = state.tryingSince || performance.now();
+}
+
 /** The second answer, after a try for the content. See Reading.solve(). */
 function onSolved(answer) {
   const { id, ms, isDone, file, failure, bits, need, count, signal, sinceRise } = answer;
+  state.tryingSince = 0;
   if (state.pump) state.pump.release(id);
   if (id < state.from || state.phase === 'done' || answer.error) return;
   keepLast(stats.solveMs, ms);
@@ -305,8 +324,11 @@ async function readPhotos(files) {
     return marks;
   };
 
-  /** Reads one photo. Resolves with what became of it, or with nothing when all is over: the content is out, or somebody has tapped Stop. */
-  const readOne = async (file) => {
+  /**
+   * Reads one photo. Resolves with what became of it, or with nothing when all is over: the content is out, or somebody has tapped Stop.
+   * isLast: no other photo follows. Then the content is not tried for here: that is done with all patience right after.
+   */
+  const readOne = async (file, isLast) => {
     const show = (...photo) => {
       if (isOver()) throw new Error('stopped');
       showPhoto(...photo);
@@ -320,7 +342,7 @@ async function readPhotos(files) {
     }
     const id = newNumber();
     const answers = [reader.remote.answer('added', id), reader.remote.answer('solved', id)];
-    ask({ type: 'add', id, picture });
+    ask({ type: 'add', id, picture: { ...picture, isLast } });
     const answer = await answers[0];
     if (isOver()) return null;
     if (answer.marks) showFound(outlineOf(answer.marks).map(({ x, y }) => inPhoto({ x: area.x + x / scale, y: area.y + y / scale }, size)));
@@ -343,7 +365,7 @@ async function readPhotos(files) {
     showFound(null);
     render();
     try {
-      const photo = await readOne(file);
+      const photo = await readOne(file, index === files.length - 1);
       if (!photo) return;
       opened++;
       kind = photo.kind;
@@ -469,7 +491,8 @@ function currentAdvice() {
   if (state.phase === 'opening') return { title: 'Starting the camera', detail: 'If the phone asks, allow it.' };
   if (state.phase === 'photos') {
     const { index, count } = state.photo;
-    return { title: count > 1 ? `Reading photo ${index + 1} of ${count}` : 'Reading the photo', detail: 'This takes a few seconds.' };
+    const detail = isTryingLong() ? 'It is not quite sharp, so this takes longer: up to a minute.' : 'This takes a few seconds.';
+    return { title: count > 1 ? `Reading photo ${index + 1} of ${count}` : 'Reading the photo', detail };
   }
   const { camera, pump, last, progress } = state;
   const now = performance.now();
@@ -477,6 +500,7 @@ function currentAdvice() {
     {
       isPaused: camera.isPaused,
       isStarting: !pump.frames,
+      isBehind: reader.remote.isBehind(state.firstPhoto),
       hasFailed: now - state.failedAt < FAILED_MS,
       missingFor: state.missingSince ? (now - state.missingSince) / 1000 : 0,
       scale: last ? last.scale : 0,
@@ -493,6 +517,9 @@ function currentAdvice() {
     now / 1000,
   );
 }
+
+/** The reader has been trying for the content for a while, and it gets somewhere. */
+const isTryingLong = () => state.tryingSince > 0 && performance.now() - state.tryingSince > LONG_TRY * 1000;
 
 let shownAdvice = '';
 
@@ -521,7 +548,8 @@ function render() {
   if (isBegun) {
     // It is not complete before the content has passed the check.
     const percent = Math.min(99, Math.floor(100 * progress.signal));
-    const count = `${progress.count} ${progress.count === 1 ? 'photo' : 'photos'} added`;
+    // A sharp photo is read in a second or two. A blurred one takes long, and the phone has to stay where it is in case more are needed.
+    const count = `${progress.count} ${progress.count === 1 ? 'photo' : 'photos'} added${isTryingLong() ? ', working it out' : ''}`;
     els.percent.textContent = progress.signal ? `${percent} %` : ''; // the first try for the content takes a moment
     els.level.style.transform = `scaleX(${percent / 100})`;
     els.count.textContent = count;

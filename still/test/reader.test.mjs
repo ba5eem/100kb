@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { packPayload } from '../js/payload.js';
 import { ADDED, NOTHING, POOR } from '../js/reader.js';
-import { blurred, covered, developed, newReader, photo, planes, sha256, spotted, striped, testBytes, testPayload, wavy, within } from './pictures.mjs';
+import { blurred, covered, developed, newReader, noisy, photo, planes, sha256, spotted, striped, testBytes, testPayload, wavy, within } from './pictures.mjs';
 
 const reader = await newReader();
 beforeEach(() => reader.reset());
@@ -56,8 +56,40 @@ test('photos of one picture stay together, sharp and blurred ones', () => {
   }
 });
 
+test('a picture of which a fifth is hidden is read all the same', () => {
+  assert.equal(add(covered(photo(0), { share: 0.45, colour: [128, 128, 128] })), ADDED);
+  assert.equal(reader.solve(), true);
+  assert.equal(sha256(reader.payload()), sha256(testPayload(0)));
+  // Not all of what is hidden counts as hidden module by module: most of it is known by its region, which is rough as a whole.
+  const { hidden } = reader.info;
+  assert.ok(hidden > 0.04 && hidden < 0.23, `${(100 * hidden).toFixed(1)} % of the reference modules count as hidden`);
+});
+
+test('much noise is not taken for something in front of the picture', () => {
+  // The noise is as strong as the light itself. A module that is seen shows nearly any light then, and so does one that is hidden.
+  assert.equal(add(noisy(photo(5, { scale: 1.5 }), 150)), ADDED);
+  assert.equal(reader.solve(), true);
+  assert.equal(sha256(reader.payload()), sha256(testPayload(5)));
+  const { hidden } = reader.info;
+  assert.ok(hidden < 0.03, `${(100 * hidden).toFixed(1)} % of the reference modules count as hidden, and nothing is in front of them`);
+});
+
+test('a try that does not get there is given up sooner while more photos will follow, and says how far it is', () => {
+  const turnsOf = (effort) => {
+    const turns = [];
+    assert.equal(reader.solve(effort, (turn) => turns.push(turn)), false);
+    return turns;
+  };
+  add(covered(photo(0), { share: 0.55, colour: [128, 128, 128] })); // more than a quarter is hidden: it comes close, and no closer
+  const live = turnsOf(3);
+  const patient = turnsOf(4);
+  assert.deepEqual(patient, patient.map((_, turn) => turn), 'a sign of life before the first turn and after each one');
+  assert.deepEqual(live, patient.slice(0, live.length));
+  assert.ok(live.length >= 2 && live.length < patient.length, `${live.length} and ${patient.length} signs of life`);
+});
+
 test('after a picture that could not be read, another one is tried at its first photo', () => {
-  add(covered(photo(0), { share: 0.45, colour: [128, 128, 128] }));
+  add(covered(photo(0), { share: 0.6, colour: [128, 128, 128] })); // more than a third is hidden: what is left cannot hold the content
   assert.equal(reader.isTimeToSolve, true);
   assert.equal(reader.solve(), false);
   assert.equal(reader.isTimeToSolve, false);
@@ -137,6 +169,19 @@ for (const tint of [128, 127]) {
     assert.equal(reader.addPlanes(data, frame), ADDED);
     assert.equal(reader.solve(), true);
     assert.equal(sha256(reader.payload()), sha256(testPayload(5)));
+  });
+}
+
+for (const [name, colour, scale, coding] of [
+  ['black in a frame of limited range', [0, 0, 0], 2, { limited: true }],
+  ['nearly black', [0, 0, 3], 5, {}],
+  ['black in a frame as older cameras make it', [0, 0, 0], 3, { format: 'I420', bt601: true, limited: true }],
+]) {
+  test(`a dark thing in front of the picture, whose light comes out below nothing, hides what is behind it and no more: ${name}`, () => {
+    const { data, frame } = planes(covered(photo(1, { scale }), { share: 0.4, colour }), coding);
+    assert.equal(reader.addPlanes(data, frame), ADDED);
+    assert.equal(reader.solve(), true);
+    assert.equal(sha256(reader.payload()), sha256(testPayload(1)));
   });
 }
 

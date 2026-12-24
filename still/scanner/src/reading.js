@@ -79,27 +79,26 @@ export class Reading {
   /**
    * Whether solve() should be called after the photo that has just been added.
    * @param {boolean} isLive  more photos will come by themselves, and better ones perhaps
+   * @param {boolean} isLast  no other photo follows, and all patience is asked for next: a try before that would be the same work twice
    */
-  isTimeToSolve(isLive) {
+  isTimeToSolve(isLive, isLast = false) {
     const isWorthIt = !isLive || this.isGood || this.count >= LIMITS.tryAnyway;
-    return isWorthIt && this.reader.isTimeToSolve;
+    return isWorthIt && !isLast && this.reader.isTimeToSolve;
   }
 
   /**
    * Tries to get the content out of the photos so far. If something comes out that does not pass the check, everything starts over.
-   * @param {boolean} isPatient  takes a little longer, and gets it when it was close
+   * @param {boolean} isPatient  no other photo follows by itself, so it goes on for as long as it gets anywhere at all
+   * @param {((progress: object) => void) | null} onProgress  A blurred photo takes many seconds. This is called again and again in that
+   *        time, with how far it has come
    * @returns {{isDone: boolean, bits: number, need: number, file?: object, failure?: string}}  and the progress
    */
-  solve(isPatient = false) {
-    const isDone = this.reader.solve(isPatient ? 4 : 3);
-    const bits = number(this.reader.info.bits);
-    const need = number(this.reader.info.need);
-    const reached = need > 0 ? bits / need : 0;
-    if (reached >= this.level + RISE) {
-      this.level = reached;
-      this.roseAt = this.count;
-    }
-    this.signal = Math.max(this.signal, reached);
+  solve(isPatient = false, onProgress = null) {
+    const isDone = this.reader.solve(isPatient ? 4 : 3, (turn) => {
+      this.#noteSignal();
+      if (onProgress) onProgress({ turn, ...this.progress });
+    });
+    const { bits, need } = this.#noteSignal();
     if (!isDone) return { isDone, bits, need, ...this.progress };
     try {
       const { safeName, mime, content, sha256, compressed } = unpackPayload(this.reader.payload(), inflateRaw);
@@ -112,6 +111,19 @@ export class Reading {
       this.startOver();
       return { isDone: false, bits, need, failure: error.code || String(error), ...this.progress };
     }
+  }
+
+  /** Takes what the reader says about the bits that have got through. */
+  #noteSignal() {
+    const bits = number(this.reader.info.bits);
+    const need = number(this.reader.info.need);
+    const reached = need > 0 ? bits / need : 0;
+    if (reached >= this.level + RISE) {
+      this.level = reached;
+      this.roseAt = this.count;
+    }
+    this.signal = Math.max(this.signal, reached);
+    return { bits, need };
   }
 
   /**

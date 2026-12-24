@@ -76,6 +76,7 @@ const LATER = 'What has been read so far is kept.';
  * @typedef {object} View
  * @property {boolean} isPaused      the system has taken the camera away for the moment
  * @property {boolean} isStarting    there has been no picture from the camera yet
+ * @property {boolean} isBehind      the reader is still at work on photos from before this scan, and gets to the new ones after them
  * @property {boolean} hasFailed     what came out a moment ago did not pass the check
  * @property {number} missingFor     seconds since the last photo with the picture, or since the search began. 0: it is in the last one
  * @property {number} scale          camera pixels for each pixel of the picture, in the last photo with the picture; 0: there was none
@@ -117,6 +118,9 @@ function remedies({ signal, classIndex }, { isLarge, isTiny, isTooBright }) {
   return [...tips, ...lessData(classIndex)];
 }
 
+/** The kinds of advice that say what the page itself is busy with. */
+const NOW = ['paused', 'starting', 'behind'];
+
 export class Advisor {
   #shown = null;
   #since = 0;
@@ -130,8 +134,8 @@ export class Advisor {
   advise(view, now) {
     const shown = this.#shown;
     const next = this.#choose(view, shown && shown.kind === 'closer' ? now - this.#since : 0);
-    // What the camera itself is doing is said at once. Everything else waits until the last advice has been read.
-    const isUrgent = !shown || ['paused', 'starting'].includes(next.kind) || ['paused', 'starting'].includes(shown.kind);
+    // What the camera and the reader themselves are doing is said at once. Everything else waits until the last advice has been read.
+    const isUrgent = !shown || NOW.includes(next.kind) || NOW.includes(shown.kind);
     if (isUrgent || (next.kind !== shown.kind && now - this.#since >= LIMITS.holds)) {
       if (!shown || next.kind !== shown.kind) this.#since = now;
       this.#shown = next;
@@ -154,7 +158,7 @@ export class Advisor {
 
   /** @param {number} comingFor  for how many seconds the person has been asked to come closer */
   #choose(view, comingFor) {
-    const { isPaused, isStarting, hasFailed, missingFor, scale, sharpness, light, refused, count, signal, sinceRise, nearest, zoom } = view;
+    const { isPaused, isStarting, isBehind, hasFailed, missingFor, scale, sharpness, light, refused, count, signal, sinceRise, nearest, zoom } = view;
     if (isPaused) {
       return {
         kind: 'paused',
@@ -163,6 +167,8 @@ export class Advisor {
       };
     }
     if (isStarting) return { kind: 'starting', title: 'Starting the camera' };
+    // A try for the content cannot be broken off. One that was under way at the last stop is finished first, and nothing new is read until then.
+    if (isBehind) return { kind: 'behind', title: 'Still reading the photos from before', detail: 'That takes up to a minute. Keep the camera on the picture.' };
     if (hasFailed) return { kind: 'failed', title: 'Once more, hold still', detail: 'What came out did not pass the check. Reading starts over by itself.' };
 
     if (!scale || missingFor > LIMITS.lostAfter) {

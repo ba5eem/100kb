@@ -14,15 +14,18 @@ const PAGE = 65536;
 export class StillReader {
   /** @param {BufferSource | Response | Promise<Response>} wasm  the bytes of core/lux.wasm */
   static async create(wasm) {
-    const { instance } = await WebAssembly.instantiate(wasm, {});
-    return new StillReader(instance.exports);
+    const signs = { onTurn: null }; // the core gives a sign of life while it solves: see solve()
+    const { instance } = await WebAssembly.instantiate(wasm, { env: { lux_turn: (turn) => signs.onTurn && signs.onTurn(turn) } });
+    return new StillReader(instance.exports, signs);
   }
 
+  #signs;
   #count = 0; // how many photos had been added after the last one
   #solvedAt = 0; // how many there were at the last solve(), 0 when this picture has not been tried yet
 
-  constructor(core) {
+  constructor(core, signs = { onTurn: null }) {
     this.core = core;
+    this.#signs = signs;
     this.start = Math.ceil(core.__heap_base.value / 16) * 16; // free memory begins here
     core.lux_reset();
   }
@@ -94,12 +97,21 @@ export class StillReader {
   }
 
   /**
-   * Tries to get the content out of what has been added. Returns false soon when that is hopeless.
-   * @param {number} loops 1: quick … 4: thorough
+   * Tries to get the content out of what has been added. Returns false soon when that is hopeless. A sharp photo takes a few
+   * seconds, a blurred one that can just be read several times as long.
+   * @param {number} effort 3: more photos will follow, so a try that is not getting there fast is given up. 4: nothing else will
+   *        come, so it goes on for as long as it gets anywhere at all. 1 and 2 are 3 with at most 4 and 8 turns
+   * @param {((turn: number) => void) | null} onTurn  called while it works, once it knows that there is a chance: first with 0, then
+   *        after each of the up to 32 turns that the filter and the error correction take. `info.bits` is up to date then
    */
-  solve(loops = 3) {
+  solve(effort = 3, onTurn = null) {
     this.#solvedAt = this.info.count;
-    return this.core.lux_solve(loops) === 1;
+    this.#signs.onTurn = onTurn;
+    try {
+      return this.core.lux_solve(effort) === 1;
+    } finally {
+      this.#signs.onTurn = null;
+    }
   }
 
   /**
@@ -110,7 +122,10 @@ export class StillReader {
    * corners: the middles of the four corner marks in the last photo, clockwise from its upper left, in pixels of the photo
    * count: photos added. It goes back to 1 as soon as another picture has come into view, or a photo that shows more than those so far
    *        but cannot be put together with them: the reader starts over by itself
-   * bits, need: bits per module that got through at the last solve(), and how many the content takes. bits / need is the progress
+   * bits, need: bits per module that got through at the last solve(), and how many the content takes. bits / need is the progress.
+   *        A blurred photo starts up to a fifth below, and gets there while solve() works. A try can also end a little above 1
+   *        without the content: the error correction takes some percent more than the least
+   * hidden: 0 … 1, the share of the reference modules that the last solve() took for hidden behind something: a finger, a glare
    * match: 0 … 1, how well the last photo fits what is known of every picture. Low when it is blurred, or taken from too far away
    */
   get info() {
@@ -119,6 +134,7 @@ export class StillReader {
       state: n[0], scale: n[1], match: n[2], bits: n[3], count: n[4], rounds: n[5], classIndex: n[6], turn: n[7],
       corners: [0, 1, 2, 3].map((i) => ({ x: n[10 + 2 * i], y: n[11 + 2 * i] })), need: n[18], failing: n[19],
       sharpness: { red: n[21], green: n[22], blue: n[23] },
+      hidden: n[24],
     };
   }
 

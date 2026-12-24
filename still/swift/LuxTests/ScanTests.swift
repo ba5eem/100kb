@@ -19,6 +19,8 @@ final class ScanTests: XCTestCase {
         }
     }
 
+    /// Reads a photo as one that was chosen from the library, the way the app does: the last one is only added at first, and what
+    /// `finish` does comes right after. Only the turn back to the camera is left to `finish` here.
     private func choose(_ photo: TestPhoto, _ scan: PictureScan, isFirst: Bool = true, isLast: Bool = true) -> ScanReport {
         reader.queue.sync {
             let report = photo.rgba.withUnsafeBytes {
@@ -28,13 +30,22 @@ final class ScanTests: XCTestCase {
         }
     }
 
+    /// What the app does when the chosen photos have ended, also when the last of them could not be opened.
+    private func finish(_ scan: PictureScan) -> ScanReport? {
+        reader.queue.sync {
+            let report = scan.solve(isLast: true)
+            scan.returnToCamera()
+            return report
+        }
+    }
+
     /// Adds a photo as a camera frame, and does not try to get the file out.
     private func look(_ photo: TestPhoto, _ scan: PictureScan, at now: Double) -> ScanReport {
         reader.queue.sync { photo.withPlanes(.nv12, bt601: true) { scan.add($0, at: now) } }
     }
 
-    private func picture(of content: [UInt8], damage: ((inout [UInt8]) -> Void)? = nil) -> [UInt8] {
-        var payload = packed(Envelope.build(content: content, name: "a b.bin", mediaType: "application/x-test"), classIndex: 5)
+    private func picture(of content: [UInt8], classIndex: Int = 5, damage: ((inout [UInt8]) -> Void)? = nil) -> [UInt8] {
+        var payload = packed(Envelope.build(content: content, name: "a b.bin", mediaType: "application/x-test"), classIndex: classIndex)
         damage?(&payload)
         return payload
     }
@@ -104,7 +115,7 @@ final class ScanTests: XCTestCase {
         let reports = (0..<4).map { look(covered, scan, at: 11 + 0.1 * Double($0)) }
         for report in reports { XCTAssertTrue([.seen, .poor].contains(report.info.outcome), "\(report.info.outcome)") }
         XCTAssertEqual(reports.map(\.isRepeat), [true, true, true, false])
-        XCTAssertNotEqual(reports[3].advice, .holdStill)
+        XCTAssertEqual(reports[3].advice, .goCloser, "about what is in view now, and not about the picture that has gone")
         // Nothing of the first one is shown from then on.
         XCTAssertEqual([reports[3].signal, Double(reports[3].info.count)], [0, 0])
         XCTAssertFalse(reports[3].isStuck)
@@ -118,6 +129,18 @@ final class ScanTests: XCTestCase {
         XCTAssertNil(chosen.ending)
         XCTAssertEqual(chosen.advice, .showCorners)
         XCTAssertTrue(film(photo, scan, at: 21).isRepeat)
+    }
+
+    /// The advice for the picture that had arrived was that all is well. It is not the advice for what follows it.
+    func testTheAdviceAfterAPictureThatHasArrivedIsAboutWhatIsInView() {
+        let scan = PictureScan(), first = TestPhoto(5, payload: picture(of: content))
+        var next = TestPhoto(5, payload: picture(of: testBytes(2900, seed: 42)))
+        next.cover(0.8)
+        reader.queue.sync { scan.begin(after: SHA256.hash(content)) }
+        for step in 0..<9 { XCTAssertTrue(film(first, scan, at: 0.3 * Double(step)).isRepeat) }
+        let reports = (1...4).map { look(next, scan, at: 2.4 + 0.3 * Double($0)) }
+        XCTAssertEqual(reports.map(\.isRepeat), [true, true, true, false])
+        XCTAssertEqual(reports[3].advice, .goCloser, "it is small, and nothing is known of it yet")
     }
 
     /// The hand may move while the reader tries, and then the next photos do not show the picture where it was before.
@@ -143,7 +166,8 @@ final class ScanTests: XCTestCase {
         XCTAssertEqual(look(partly, scan, at: 1.6).info.count, 2)
     }
 
-    /// Nor is it lost when somebody chooses a photo of it that is of no use.
+    /// Nor is it lost when somebody chooses a photo of it that is of no use. Such a photo is no reason either to try what the camera had
+    /// seen with all patience: that keeps the app busy for long, and the camera's next frames help more.
     func testAChosenPhotoThatIsOfNoUseLeavesAGoodSum() {
         var partly = TestPhoto(5, payload: picture(of: content)), covered = partly
         partly.cover(0.75)
@@ -151,11 +175,46 @@ final class ScanTests: XCTestCase {
         let scan = PictureScan()
         let signal = film(partly, scan, at: 0).signal
         XCTAssertGreaterThan(signal, ScanLimits.halfway)
+        XCTAssertNil(finish(scan), "none of the chosen photos could be opened")
         let chosen = choose(covered, scan)
         XCTAssertEqual(chosen.info.outcome, .poor)
         XCTAssertEqual(chosen.advice, .goCloser, "what this photo lacks, however far the others have come")
         XCTAssertEqual([chosen.signal, Double(chosen.info.count)], [signal, 1])
+        XCTAssertNil(finish(scan))
+        XCTAssertEqual(chosen.figures.solves, 1, "the camera's frame has had its try")
         XCTAssertEqual(look(partly, scan, at: 1).info.count, 2)
+    }
+
+    /// A photo from the library that could not be added says nothing about what the camera sees next.
+    func testAChosenPhotoThatIsOfNoUseLeavesTheAdviceForTheCamera() {
+        let scan = PictureScan(), nothing = TestPhoto(empty: 400, 300)
+        XCTAssertEqual(look(nothing, scan, at: 0).advice, .aim)
+        // Taken from too far away: less than a pixel for each module.
+        let chosen = choose(TestPhoto(5, payload: picture(of: content), scale: 1).fromFartherAway(), scan)
+        XCTAssertEqual(chosen.info.outcome, .seen)
+        XCTAssertEqual(chosen.advice, .goCloser, "what this photo lacks")
+        reader.queue.sync { scan.returnToCamera() }
+        XCTAssertEqual(look(nothing, scan, at: 1).advice, .aim)
+    }
+
+    /// The file that has arrived does not arrive again because somebody chose a photo of another picture in between.
+    func testAChosenPhotoOfAnotherPictureDoesNotBringTheArrivedFileBack() {
+        let scan = PictureScan(), first = TestPhoto(5, payload: picture(of: content))
+        var other = TestPhoto(5, payload: picture(of: testBytes(2900, seed: 42)))
+        other.cover(0.78) // added, but not enough to be read
+        reader.queue.sync { scan.begin(after: SHA256.hash(content)) }
+        XCTAssertTrue(film(first, scan, at: 0).isRepeat)
+        let chosen = choose(other, scan)
+        XCTAssertEqual(chosen.info.outcome, .added)
+        XCTAssertNil(chosen.ending)
+        reader.queue.sync { scan.returnToCamera() }
+        for now in [3.0, 3.4] {
+            let again = film(first, scan, at: now)
+            XCTAssertNil(again.ending)
+            XCTAssertTrue(again.isRepeat)
+        }
+        // Chosen on purpose, it is wanted.
+        XCTAssertEqual(file(choose(first, scan))?.content, content)
     }
 
     func testPhotosThatDoNotFitEndASumOfLittleUse() {
@@ -198,6 +257,88 @@ final class ScanTests: XCTestCase {
         reader.queue.sync { scan.begin(after: SHA256.hash(content)) }
         XCTAssertEqual(file(choose(TestPhoto(5, payload: picture(of: content), scale: 1), scan))?.content, content)
         XCTAssertNil(choose(TestPhoto(empty: 500, 700), scan).ending)
+    }
+
+    /// A try takes seconds in which no frame is looked at, and the first frames are taken while the phone still comes closer. The scanner
+    /// page has the same rule with the same numbers: scanner/test/reading.test.mjs.
+    func testACameraFrameIsWorthATryWhenItIsLargeAndSharpOrOneOfMany() {
+        func isWorthATry(scale: Double, classIndex: Int = 0, sharpness: Sharpness? = nil, count: Int = 1) -> Bool {
+            var info = LuxInfo()
+            info.outcome = .added
+            info.scale = scale
+            info.classIndex = classIndex
+            info.sharpness = sharpness
+            info.count = count
+            return PictureScan.isWorthATry(after: info)
+        }
+        let sharp = Sharpness(red: 0.5, green: 0.6, blue: 0.5), soft = Sharpness(red: 0.1, green: 0.2, blue: 0.1)
+        XCTAssertTrue(isWorthATry(scale: 5))
+        XCTAssertFalse(isWorthATry(scale: 2.5))
+        XCTAssertTrue(isWorthATry(scale: 2.5, classIndex: 5), "a picture with little in it is easier to read")
+        XCTAssertFalse(isWorthATry(scale: 5, sharpness: soft))
+        XCTAssertTrue(isWorthATry(scale: 5, sharpness: sharp))
+        XCTAssertFalse(isWorthATry(scale: 2.5, count: 7))
+        XCTAssertTrue(isWorthATry(scale: 2.5, count: 8), "the person cannot get closer")
+        XCTAssertTrue(isWorthATry(scale: 5, sharpness: soft, count: 8))
+        // Where the limits are: 3 pixels per module for the fullest picture and 1 + 2 / 6 for one that holds a sixth of it, and three tenths
+        // of the contrast in the best colour.
+        XCTAssertEqual([2.99, 3].map { isWorthATry(scale: $0) }, [false, true])
+        XCTAssertEqual([1.33, 1.34].map { isWorthATry(scale: $0, classIndex: 5) }, [false, true])
+        XCTAssertEqual([1.99, 2].map { isWorthATry(scale: $0, classIndex: 3) }, [false, true])
+        XCTAssertEqual([0.29, 0.3].map { isWorthATry(scale: 5, sharpness: Sharpness(red: 0.1, green: $0, blue: 0.2)) }, [false, true])
+        XCTAssertFalse(isWorthATry(scale: 2.5, classIndex: 9), "a class that there is not is taken for the fullest")
+    }
+
+    /// Only the camera brings a better photo by itself. One from the library is all there is, so it is tried whatever its size.
+    func testOnlyFramesFromTheCameraAreHeldBack() {
+        let scan = PictureScan()
+        let small = TestPhoto(0, payload: picture(of: content, classIndex: 0)) // 2 pixels per module of the fullest picture, which wants 3
+        let filmed = film(small, scan, at: 0)
+        XCTAssertEqual(filmed.info.outcome, .added)
+        XCTAssertEqual(filmed.figures.solves, 0, "the phone may still be on its way")
+        let chosen = choose(small, scan, isLast: false)
+        XCTAssertEqual([chosen.info.count, chosen.figures.solves], [2, 1])
+        XCTAssertEqual(file(chosen)?.content, content)
+        // The file is there before the photos have ended. What the camera adds after it is none of them: no try with all patience for it.
+        XCTAssertEqual(look(small, scan, at: 0.5).info.outcome, .added)
+        XCTAssertNil(finish(scan), "the photo that was chosen has brought its file")
+        // A sharp frame that is large enough is tried at once, as before: the films of the check in the Simulator are of this kind.
+        reader.queue.sync { scan.begin() }
+        let large = film(TestPhoto(0, payload: picture(of: content, classIndex: 0), scale: 4), scan, at: 1)
+        XCTAssertEqual([large.figures.solves, reader.lastEffort], [1, 3], "more frames will follow, so this try gives up early")
+        XCTAssertEqual(file(large)?.content, content)
+    }
+
+    /// With a small screen, for example, nobody can get closer. Then it is tried all the same once there are eight photos.
+    func testFramesThatStaySmallAreTriedWhenThereAreEight() {
+        let scan = PictureScan()
+        let small = TestPhoto(2, payload: picture(of: content, classIndex: 2)) // 2 pixels per module, and a picture this full wants 2.33
+        for count in 1..<PictureScan.tryAnyway {
+            let report = film(small, scan, at: 0.1 * Double(count))
+            XCTAssertEqual([report.info.count, report.figures.solves], [count, 0])
+        }
+        let eighth = film(small, scan, at: 1)
+        XCTAssertEqual([eighth.info.count, eighth.figures.solves], [PictureScan.tryAnyway, 1])
+        XCTAssertEqual(file(eighth)?.content, content)
+    }
+
+    /// More photos follow the first one, so its try gives up early. After the last one all patience is asked for, also when that one shows
+    /// nothing, as long as one before it was added. And once is enough, however often the app says that no more will follow.
+    func testChosenPhotosAreTriedWithAllPatienceOnceWhenNoMoreFollow() {
+        let scan = PictureScan(), whole = TestPhoto(0, payload: picture(of: content, classIndex: 0))
+        var half = whole
+        half.cover(0.7) // added, but far from enough
+        let first = choose(half, scan, isLast: false)
+        XCTAssertEqual(first.info.outcome, .added)
+        XCTAssertEqual([first.figures.solves, reader.lastEffort], [1, 3])
+        let last = choose(TestPhoto(empty: 500, 700), scan, isFirst: false)
+        XCTAssertEqual(last.info.outcome, .nothing)
+        XCTAssertEqual([last.figures.solves, reader.lastEffort], [2, 4])
+        XCTAssertNil(finish(scan), "it has been tried with all patience")
+        XCTAssertNil(last.ending)
+        // The camera goes on and adds a frame. Photos that are chosen after that and cannot be opened are no reason to try what it has seen.
+        XCTAssertEqual(look(whole, scan, at: 1).info.count, 2)
+        XCTAssertNil(finish(scan), "none of these was added")
     }
 
     /// One pixel per module somewhere on a 4K screen: too small to be found in a reduced view.

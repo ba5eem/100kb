@@ -402,6 +402,14 @@ export class FramePump {
     return outlineOf(inFrame).map((corner) => inFinder(corner, width, height, turn));
   }
 
+  /**
+   * Call when the reader says that it is still at work. On which photo does not matter: a try that was begun before the last stop keeps
+   * it busy just as well, and the answer to the photo that waits here comes after it.
+   */
+  stillAtWork() {
+    if (this.current) this.current.at = performance.now();
+  }
+
   /** Call when the reader has done all it wants to do with a photo: the next one may come. */
   release(id) {
     if (this.current && this.current.id === id) this.current = null;

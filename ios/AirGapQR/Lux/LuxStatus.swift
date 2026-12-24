@@ -45,8 +45,10 @@ struct LuxStatus: Equatable {
         return next
     }
 
+    /// A photo that is not quite sharp keeps the reader busy for a long time: nobody should think that the app has stopped.
     func reading(photo: Int, of count: Int) -> LuxStatus {
-        saying(count == 1 ? "Reading the photo" : "Reading photo \(photo) of \(count)")
+        let title = count == 1 ? "Reading the photo" : "Reading photo \(photo) of \(count)"
+        return saying(title, "A sharp one takes a few seconds, a blurred one up to a minute.")
     }
 
     /// Takes over how far the scan has come. 100% only appears when the file is there.

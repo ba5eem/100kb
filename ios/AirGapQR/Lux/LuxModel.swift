@@ -236,10 +236,13 @@ final class LuxModel: ObservableObject {
         for (index, load) in photos.enumerated() {
             status = status.reading(photo: index + 1, of: photos.count)
             speak(status.title)
-            guard let file = await load(), let report = await scanner.read(photo: file, isFirst: best == nil) else { continue }
+            let isLast = index + 1 == photos.count
+            guard let file = await load(), let report = await scanner.read(photo: file, isFirst: best == nil, isLast: isLast) else { continue }
             guard take(report, since: started) else { return }
             if LuxModel.usefulness(of: report) >= LuxModel.usefulness(of: best) { best = report }
         }
+        // The try with all patience, for what the photos have added: none of them was tried that way before. Asked for after every batch,
+        // because it also turns the scan back to the camera. It tries nothing when none of the photos was added.
         if let report = await scanner.finishPhotos() {
             guard take(report, since: started) else { return }
         }
@@ -276,7 +279,7 @@ final class LuxModel: ObservableObject {
             complete(file, elapsed: ScanClock.now() - started)
             return false
         case .refused(let error)?:
-            show(refusal(error))
+            show(refusal(error, isFromCamera: false))
             return true
         case nil:
             return true
@@ -344,9 +347,11 @@ final class LuxModel: ObservableObject {
             }
         }
 
-        // The screen stays awake only while the camera is meant to run.
-        if UIApplication.shared.isIdleTimerDisabled != want {
-            UIApplication.shared.isIdleTimerDisabled = want
+        // The screen stays awake while the camera is meant to run, and while chosen photos are read: a blurred one takes up to a minute, nobody
+        // touches the screen in that time, and an iPhone that locks itself stops the reading in the middle.
+        let staysAwake = want || stage == .reading
+        if UIApplication.shared.isIdleTimerDisabled != staysAwake {
+            UIApplication.shared.isIdleTimerDisabled = staysAwake
         }
     }
 
@@ -455,7 +460,7 @@ final class LuxModel: ObservableObject {
             complete(file, elapsed: ScanClock.now() - (firstSeen ?? ScanClock.now()))
             return
         case .refused(let error)?:
-            if isCameraRunning { show(refusal(error)) }
+            if isCameraRunning { show(refusal(error, isFromCamera: true)) }
         case nil:
             break
         }
@@ -486,11 +491,15 @@ final class LuxModel: ObservableObject {
         status = next
     }
 
-    private func refusal(_ error: TransferError) -> String {
+    /// - Parameter isFromCamera: the camera goes on reading by itself. After chosen photos, the person has to do something.
+    private func refusal(_ error: TransferError, isFromCamera: Bool) -> String {
         if case .envelopeVersionUnsupported = error {
             return "This picture was made by a newer version of the sender. Update this app, or use the page that came with it."
         }
-        return "The picture was read, but its content did not pass the check. Nothing was saved. Reading it again."
+        // From a photo at the very limit, the error correction can end at a neighbour of the right picture: see still/FORMAT.md. Reading
+        // once more settles that, so the picture is not called damaged at the first time.
+        let next = isFromCamera ? "Reading it again." : "Try once more. If it ends the same way, make the picture again with the Lux sender."
+        return "The picture was read, but its content did not pass the check. Nothing was saved. \(next)"
     }
 
     private func complete(_ file: ReceivedFile, elapsed: TimeInterval) {

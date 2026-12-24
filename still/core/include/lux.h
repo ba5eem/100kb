@@ -32,7 +32,12 @@ enum { LUX_BT601 = 1, LUX_LIMITED = 2 };  // flags: colour matrix (otherwise BT.
 int lux_add_planes(const uint8_t *y, int width, int height, int stride, const uint8_t *cb, const uint8_t *cr, int cstride, int cstep,
                    int flags);
 
-int lux_solve(int loops);          // 1: done, the content is there. 0: add more. loops: 1 quick .. 4 thorough
+// 1: done, the content is there. 0: add more. The filter and the error correction take turns: none to 4 for most photos, 10 to 20 for
+// one far out of focus that can just be read. effort 1, 2, 3: more photos will follow, so a try ends as soon as it is not getting there fast, and
+// after 4, 8 or 32 turns at the latest. 4: nothing else will come, so it goes on for as long as it gets anywhere at all, up to 32 turns.
+int lux_solve(int effort);
+// The WebAssembly build imports a function env.lux_turn(turn) and calls it from lux_solve as a sign of life: with 0 when it has found
+// that there is a chance, and after each turn with the number of turns so far. LUX_BITS is up to date then.
 const uint8_t *lux_payload(void);  // the content, lux_class_bytes(info[LUX_CLASS]) bytes
 
 // What the reader has seen, for the screen and for tests
@@ -40,7 +45,9 @@ enum {
   LUX_STATE,  // result of the last lux_add
   LUX_SCALE,  // camera pixels per module of the picture
   LUX_MATCH,  // how well the last photo fits the known colours of the reference modules, 0..1. Low when it is blurred or taken from afar
-  LUX_BITS,   // how many bits per module get through; the content comes out a little above LUX_NEED
+  LUX_BITS,   // how many bits per module got through at the last lux_solve; the content takes LUX_NEED of them. A blurred photo starts up
+              // to a bit below that, and gets there turn by turn. A try can end a little above without the content: the error correction
+              // takes some percent more than the least
   LUX_COUNT,  // photos added
   LUX_ROUNDS,
   LUX_CLASS,
@@ -52,6 +59,7 @@ enum {
   LUX_FAILING,
   LUX_DRIFT,
   LUX_SHARPNESS,  // 3 numbers, for red, green and blue: how much of the contrast between modules has arrived, 0..1
+  LUX_HIDDEN = 24,  // the share of the reference modules that the last lux_solve took for hidden behind something, 0..1
   LUX_NUMBERS = 32
 };
 const float *lux_info(void);

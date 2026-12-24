@@ -24,6 +24,8 @@ public final class LuxReader: @unchecked Sendable {
     private var isSolved = false
     /// The last photo has not been given to the core, so what that says about the last photo is about one before it.
     private var isRefused = false
+    /// The effort of the last try, 0 before the first one.
+    private var triedWith = 0
 
     private init() {
         queue.setSpecific(key: marker, value: true)
@@ -122,13 +124,30 @@ public final class LuxReader: @unchecked Sendable {
         inTurn { plan.hasUntriedPhotos(count: info.count) }
     }
 
-    /// Tries to get the content out of what has been added. Returns false soon when that is hopeless.
-    /// - Parameter loops: 1 (quick) to 4 (thorough).
-    public func solve(loops: Int = 3) -> Bool {
+    /// Tries to get the content out of what has been added. Returns false soon when that is hopeless. A sharp photo takes a few seconds,
+    /// a blurred one that can just be read several times as long.
+    /// - Parameter effort: 3: more photos will follow, so a try that is not getting there fast is given up. 4: nothing else will come, so
+    ///   it goes on for as long as it gets anywhere at all. 1 and 2 are 3 with at most 4 and 8 turns.
+    public func solve(effort: Int = 3) -> Bool {
         inTurn {
-            plan.tried(count: info.count, thoroughly: loops >= 4)
-            isSolved = lux_solve(Int32(min(max(loops, 1), 4))) == 1
+            plan.tried(count: info.count, thoroughly: effort >= 4)
+            triedWith = min(max(effort, 1), 4)
+            isSolved = lux_solve(Int32(triedWith)) == 1
             return isSolved
+        }
+    }
+
+    /// Nothing else tells a test which kind of try was made.
+    var lastEffort: Int {
+        inTurn { triedWith }
+    }
+
+    /// What a picture of this class holds, as a share of what the fullest one holds: 1 for class 0, a sixth for class 5. Also 1 for a class
+    /// that there is not.
+    func fullness(ofClass index: Int) -> Double {
+        inTurn {
+            guard index >= 0, index < Int(lux_class_count()) else { return 1 }
+            return Double(lux_class_bytes(Int32(index))) / Double(lux_class_bytes(0))
         }
     }
 

@@ -136,7 +136,7 @@ typedef struct {
   int bits, cols, kb, q, edges;
   uint8_t level[COLS];
   uint16_t rowStart[COLS + 1];
-  uint16_t group[8000], shift[8000];
+  uint16_t group[LUX_PAIRS], shift[LUX_PAIRS];
   uint16_t rank[COLS];
 } graph;
 static graph G[LUX_CLASSES];

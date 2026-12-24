@@ -33,8 +33,10 @@ test('a photo in, the file out', async () => {
   assert.ok(Math.abs(added.marks[0].x - (24 + 27)) < 1 && Math.abs(added.marks[0].y - (24 + 27)) < 1, JSON.stringify(added.marks));
   assert.ok(reading.isTimeToSolve(true));
 
-  const { isDone, file, signal } = reading.solve();
+  const turns = [];
+  const { isDone, file, signal } = reading.solve(false, ({ turn, count }) => turns.push([turn, count]));
   assert.ok(isDone);
+  assert.deepEqual(turns[0], [0, 1], 'a sign of life as soon as there is a chance');
   assert.ok(signal >= 1);
   assert.equal(file.name, 'note.txt');
   assert.equal(file.type, 'text/plain');
@@ -54,6 +56,33 @@ test('without more photos to come, the reader takes its time', () => {
   reading.solve();
   reading.solve(true);
   assert.deepEqual(loops, [3, 4]);
+});
+
+test('the last photo that was chosen is not tried for twice', () => {
+  const reading = new Reading(fake([['add', ADDED, { count: 1 }], ['add', ADDED, { count: 2 }]]));
+  reading.add(picture);
+  assert.equal(reading.isTimeToSolve(false), true);
+  reading.add(picture);
+  assert.equal(reading.isTimeToSolve(false, true), false, 'all patience is asked for right after it');
+});
+
+test('while a try takes long, it says how far it has come', () => {
+  const reader = fake([['add', ADDED, { count: 1 }], ['solve', false, { bits: 5.4 }], ['solve', false, { bits: 5.4 }]]);
+  const { solve } = reader;
+  reader.solve = (effort, onTurn) => {
+    for (const [turn, bits] of [[0, 3], [1, 4.5]]) {
+      reader.info.bits = bits;
+      onTurn(turn);
+    }
+    return solve();
+  };
+  const reading = new Reading(reader);
+  reading.add(picture);
+  const said = [];
+  const { signal, sinceRise } = reading.solve(false, (progress) => said.push(progress));
+  assert.deepEqual(said, [{ turn: 0, count: 1, signal: 0.5, sinceRise: 0 }, { turn: 1, count: 1, signal: 0.75, sinceRise: 0 }]);
+  assert.deepEqual([Math.round(signal * 100), sinceRise], [90, 0]);
+  reading.solve(); // nobody listens
 });
 
 test('a file without a name is called after its hash', () => {

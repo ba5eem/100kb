@@ -52,6 +52,8 @@ test('it is known whether the reader still works on an older photo', () => {
   add(3);
   answer({ type: 'added', id: 1, isSolving: true });
   assert.equal(reader.isBehind(2), true, 'it is trying for the content');
+  answer({ type: 'working', id: 1, isSolving: true });
+  assert.equal(reader.isBehind(2), true, 'and it still is');
   answer({ type: 'solved', id: 1 });
   assert.equal(reader.isBehind(2), false);
   assert.equal(reader.isBehind(4), true);

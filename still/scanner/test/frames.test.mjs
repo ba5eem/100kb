@@ -261,6 +261,21 @@ test('the same picture is not read twice, and it is known for how long nothing h
   assert.ok(pump.watch() < 1);
 });
 
+test('a reader that says it is still at work does not owe its answer for long, whichever photo keeps it busy', async () => {
+  const { video, sent, pump } = start();
+  assert.equal(pump.unansweredFor, 0);
+  pump.stillAtWork();
+  assert.equal(pump.unansweredFor, 0, 'no photo waits');
+  await video.show();
+  const [{ id }] = sent;
+  pump.current.at -= 50000;
+  assert.ok(pump.unansweredFor >= 50);
+  pump.stillAtWork(); // it may be a try from before the last stop: the photo that waits here comes after it, and the reader is alive
+  assert.ok(pump.unansweredFor < 1);
+  pump.release(id);
+  assert.equal(pump.unansweredFor, 0);
+});
+
 test('buffers are used again', () => {
   const buffers = new Buffers();
   const first = buffers.take(100, 400);

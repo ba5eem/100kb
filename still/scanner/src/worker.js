@@ -1,14 +1,15 @@
 // The scanner's second thread: it holds the reader and does everything that takes long, one photo after the other.
 //
 // It is sent   { type: 'load', wasm }                   the reader's WebAssembly, once
-//              { type: 'add', id, picture }             picture: { data: ArrayBuffer, width, height, frame?, isLive? }, see
-//                                                       Reading.add(). isLive: it is from the camera
+//              { type: 'add', id, picture }             picture: { data: ArrayBuffer, width, height, frame?, isLive?, isLast? }, see
+//                                                       Reading.add(). isLive: it is from the camera. isLast: 'solve' comes next
 //              { type: 'solve', id }                    tries for the content with all patience: no other photo follows by itself
 //              { type: 'search', id, picture }          where is the picture? See Reading.search()
 //              { type: 'over' }                         forgets all photos
 //              { type: 'measure' }
 // and answers  { type: 'loaded' } or { type: 'broken', message }
 //              { type: 'added', id, ms, isSolving, … }  Reading.add(). The buffer of a camera frame comes back as `kept`, see below
+//              { type: 'working', id, turn, … }         again and again while Reading.solve() takes long, with the progress so far
 //              { type: 'solved', id, ms, … }            Reading.solve(), also after an 'added' with isSolving
 //              { type: 'found', id, marks }             marks: null when there is no picture
 //              { type: 'measured', report }             also after every success. null: this reader cannot say it
@@ -36,9 +37,9 @@ function timed(work) {
 }
 
 function add({ id, picture }) {
-  const { width, height, frame, data, isLive } = picture;
+  const { width, height, frame, data, isLive, isLast } = picture;
   const added = timed(() => reading.add({ data: new Uint8Array(data), width, height, frame }));
-  const isSolving = added.state === 'added' && reading.isTimeToSolve(isLive);
+  const isSolving = added.state === 'added' && reading.isTimeToSolve(isLive, isLast);
   // The page keeps the last camera frames, for "Save test pictures", and uses the buffers of the others again.
   let kept = null;
   if (frame) kept = { data, frame };
@@ -48,7 +49,8 @@ function add({ id, picture }) {
 }
 
 function solve({ id }, isPatient = false) {
-  const solved = timed(() => reading.solve(isPatient));
+  // isSolving: the answer is still to come
+  const solved = timed(() => reading.solve(isPatient, (progress) => self.postMessage({ type: 'working', id, isSolving: true, ...progress })));
   self.postMessage({ type: 'solved', id, isDone: false, ...solved }, solved.file ? [solved.file.bytes] : []);
   if (solved.isDone) measure();
 }

@@ -143,10 +143,10 @@ await run('no-file', {
     await says('Once more, hold still');
     check(await isOn(), 'it does not go on by itself');
     await frame.evaluate(() => (window.scene.isMoving = true));
-    await says('There is no file in that picture');
+    await says('What came out is not a file');
     check(!(await isOn()) && !(await frame.isVisible('#signal')), 'it has not started over');
     await choose(pngFile('noise', photo(5, { scale: 2 })));
-    await says('There is no file in that picture');
+    await says('What came out is not a file');
     await frame.evaluate(() => (window.scene.picture = 'note'));
     await frame.click('#camera');
     await receives(NOTE, 'note ключ.txt');
@@ -225,6 +225,72 @@ await run('silent', {
     await page.clock.runFor(8000);
     await says('The reader has stopped');
     check((await frame.evaluate(() => window.asked.tracks.filter(({ readyState }) => readyState === 'live').length)) === 0, 'the camera is still on');
+  },
+});
+
+// A try for the content cannot be broken off. Here the reader never hears of a camera frame, as in 'silent', so one of a first scan stays
+// unanswered: when the camera is started again, the reader counts as busy with a photo from before. The check speaks in its place.
+const deafReader = [
+  () => {
+    window.sent = []; // the numbers of the camera frames that the page has sent
+    window.Worker = class extends Worker {
+      constructor(...rest) {
+        super(...rest);
+        window.reader = this;
+      }
+      postMessage(message, ...rest) {
+        if (message.type === 'add') window.sent.push(message.id);
+        else super.postMessage(message, ...rest);
+      }
+    };
+    /** The reader says that it is still at work on the photo with that number. */
+    window.signOfLife = (id) => window.reader.dispatchEvent(new MessageEvent('message', { data: { type: 'working', id, isSolving: true, turn: 1, count: 1, signal: 0.5, sinceRise: 0 } }));
+    /** The reader's try with the photo with that number has ended without the content. */
+    window.inVain = (id) => window.reader.dispatchEvent(new MessageEvent('message', { data: { type: 'solved', id, isDone: false, ms: 9000, bits: 0.5, need: 1, count: 1, signal: 0.5, sinceRise: 1 } }));
+  },
+];
+
+await run('behind', {
+  before: [withPhone(pictures), deafReader],
+  hasClock: true,
+  async steps({ page, frame, says, loaded, check, title }) {
+    const BEHIND = 'Still reading the photos from before';
+    await loaded();
+    await frame.click('#camera');
+    await page.clock.runFor(3000);
+    await says(SEARCHING);
+    await frame.waitForFunction(() => window.sent.length === 1, null, { timeout: 10000 });
+    await frame.click('#stop');
+    await frame.click('#camera');
+    await page.clock.runFor(3000);
+    await says(BEHIND);
+    await frame.waitForFunction(() => window.sent.length === 2, null, { timeout: 10000 }); // the frame of this scan waits for its turn
+    // the reader says that it is at work, on the photo from before: it is not given up while it does
+    await page.clock.runFor(50000);
+    await frame.evaluate(() => window.signOfLife(window.sent[0]));
+    await page.clock.runFor(50000);
+    check((await title()) === BEHIND && (await frame.isVisible('#stop')), `a reader that had said 50 s before that it is at work was given up: "${await title()}"`);
+    // The end of that try ends the wait for it, and what is said from then on is about this scan. "again": the reader holds a photo of
+    // the picture, as it has said.
+    await frame.evaluate(() => window.inVain(window.sent[0]));
+    if (!(await says('Point the camera at the picture again'))) return;
+    // The frame of this scan is still unanswered. The person has its picture forgotten and starts again: the reader is as busy with a photo
+    // of a picture from before as with any other, and its signs of life count just the same.
+    await frame.click('#stop');
+    await says('Stopped');
+    await frame.click('#forget');
+    await says('Scan the picture');
+    await frame.click('#camera');
+    await page.clock.runFor(3000);
+    await says(BEHIND);
+    await frame.waitForFunction(() => window.sent.length === 3, null, { timeout: 10000 });
+    await page.clock.runFor(50000);
+    await frame.evaluate(() => window.signOfLife(window.sent[1]));
+    await page.clock.runFor(50000);
+    check((await title()) === BEHIND && (await frame.isVisible('#stop')), `a reader at work on a photo of the picture before was given up: "${await title()}"`);
+    // and a reader that says nothing any more is given up
+    await page.clock.runFor(15000);
+    await says('The reader has stopped');
   },
 });
 

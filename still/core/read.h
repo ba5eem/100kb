@@ -679,8 +679,9 @@ static float settle(pose *p, int cls, int zones, int reach, int order,
 }
 
 // ---- 3. adding up pictures
-static float acc[6][GRID * GRID];
-static float weightSum;
+enum { REGIONS = 5 };
+static float acc[6][GRID * GRID];            // the mean of the photos so far
+static float weightSum[REGIONS * REGIONS];  // what they count together, region by region
 static int added, theClass = -1;
 static float unit[6][GRID * GRID];  // this picture: v and v squared for three colours, with local light and contrast evened out
 static float contrast[3];           // spread of the light between the modules, as a share of its mean
@@ -718,16 +719,19 @@ static void even(void) {            // the data are random, so any region of 41 
         sn[k] = sn[k - SIDE - 1] + n;
       }
     }
-    double sum = 0;
+    enum { BINS = 512 };
+    int bin[BINS] = {0};
     for (int y = -PAD; y < SIDE + PAD; y++) {
       int cy = y < 0 ? 0 : y > SIDE - 1 ? SIDE - 1 : y, a = maxi(0, cy - R), b = mini(SIDE, cy + R + 1);
       for (int x = -PAD; x < SIDE + PAD; x++) {
         int cx = x < 0 ? 0 : x > SIDE - 1 ? SIDE - 1 : x, c = maxi(0, cx - R), d = mini(SIDE, cx + R + 1);
 #define BOX(S) (S[b * (SIDE + 1) + d] - S[a * (SIDE + 1) + d] - S[b * (SIDE + 1) + c] + S[a * (SIDE + 1) + c])
-        double n = BOX(sn), m = BOX(s1) / n, v = BOX(s2) / n - m * m;
+        double n = BOX(sn), m = BOX(s1) / n;
+        float v = maxf((float)(BOX(s2) / n - m * m), 0);  // rounding can leave it below 0 where all is of one colour
         mu[x + PAD] = (float)m;
-        sg[x + PAD] = 1 / rootf(maxf((float)v, 0) + 1e-7f);  // rounding can leave it below 0 where all is of one colour
-        sum += rootf((float)v) / (m + 1e-6);
+        sg[x + PAD] = 1 / rootf(v + 1e-7f);
+        // only the squares are counted: their mean is never below 0. That of the light itself is, in a dark area.
+        if (pl >= 3) bin[(int)minf(maxf(rootf(v) / ((float)m + 1e-6f) * (BINS / 2), 0), BINS - 1)]++;
       }
       for (int j = 0; j < FINE; j++) {
         float *q = o + ((y + PAD) * FINE + j) * GRID;
@@ -735,7 +739,11 @@ static void even(void) {            // the data are random, so any region of 41 
           for (int i = 0; i < FINE; i++) q[x * FINE + i] = (q[x * FINE + i] - mu[x]) * sg[x];
       }
     }
-    if (pl >= 3) contrast[pl - 3] = (float)(sum / ((SIDE + 2 * PAD) * (SIDE + 2 * PAD)));
+    if (pl >= 3) {  // the median: a dark window that is mirrored somewhere would look like a lot of contrast
+      int k = 0, half = (SIDE + 2 * PAD) * (SIDE + 2 * PAD) / 2;
+      while (half >= bin[k]) half -= bin[k++];
+      contrast[pl - 3] = (k + (float)half / bin[k]) / (BINS / 2);
+    }
   }
 }
 // Where one zone of the picture wants the grid to go, in modules, how much that counts, and the terms of the bend at its middle
@@ -783,11 +791,10 @@ static float refine(pose *p) {  // shifts against what has been added up so far,
       double xx = 0, xy = 0, yy = 0, xe = 0, ye = 0, ab = 0, aa = 0, bb = 0;
       for (int c = 0; c < 3; c++) {
         const float *a = acc[c], *u = unit[c];
-        float iw = 1 / weightSum;
         for (int j = zy * span + 4; j < (zy + 1) * span - 4; j += 2)
           for (int i = zx * span + 4; i < (zx + 1) * span - 4; i++) {
             int k = j * GRID + i;
-            float r = a[k] * iw, e = r - u[k], gx = .5f * iw * (a[k + 1] - a[k - 1]), gy = .5f * iw * (a[k + GRID] - a[k - GRID]);
+            float r = a[k], e = r - u[k], gx = .5f * (a[k + 1] - a[k - 1]), gy = .5f * (a[k + GRID] - a[k - GRID]);
             xx += gx * gx;
             xy += gx * gy;
             yy += gy * gy;
@@ -845,7 +852,6 @@ static double common(const pairs *p) { return p->n ? p->ab - p->a * p->b / p->n 
 // reference modules have in common beyond that if the picture was the same, and -.04 to .13 times if it was another one.
 // Each of 5 x 5 regions is looked at by itself: a reflection takes the contrast from some of them, and among modules of the same colour, a
 // contrast that differs from place to place would look like something that the camera adds.
-enum { REGIONS = 5 };
 static int regionOf(int cell) { return cell / SIDE * REGIONS / SIDE * REGIONS + cell % SIDE * REGIONS / SIDE; }
 static int isAnother(void) {
   static pairs same[REGIONS * REGIONS][512];
@@ -873,12 +879,11 @@ static int isAnother(void) {
       shared += all[r].n * (common(&data[r]) / data[r].n - camera);
     }
   }
-  return known > .15 * weightSum * pilots && shared < .25 * known;  // when the reference modules hardly fit, nothing can be said
+  return known > .15 * pilots && shared < .25 * known;  // when the reference modules hardly fit, nothing can be said
 }
 void lux_reset(void) {
   layout();
   added = 0;
-  weightSum = 0;
   theClass = -1;
   memset(info, 0, sizeof info);
 }
@@ -900,8 +905,34 @@ static float compare(const photo *im, pose *p, float px, float enough) {  // fin
   return same;
 }
 
-static float quality(float (*sum)[GRID * GRID], float weight);  // how much can be read of this sum: see solve.h
+// How many bits of a module can be read of this light, in the whole picture and in each region: see solve.h
+static float quality(float (*light)[GRID * GRID]), bitsIn[REGIONS * REGIONS];
 
+// The new photo becomes part of the mean. The sharper it is, the more it counts, region by region: when a phone is tilted, one side of the
+// picture is sharper than the other, and in the next photo it may be a different one.
+static void blend(const float *weight) {
+  for (int r = 0; r < REGIONS * REGIONS; r++) weightSum[r] += weight[r];
+  for (int j = 0; j < GRID; j++) {
+    float share[GRID], new[REGIONS], all[REGIONS], v = minf(maxf(((j + .5f) / FINE - PAD) * REGIONS / SIDE - .5f, 0), REGIONS - 1);
+    int row = mini((int)v, REGIONS - 2);
+    v -= row;
+    for (int i = 0; i < REGIONS; i++) {
+      new[i] = weight[row * REGIONS + i] * (1 - v) + weight[(row + 1) * REGIONS + i] * v;
+      all[i] = weightSum[row * REGIONS + i] * (1 - v) + weightSum[(row + 1) * REGIONS + i] * v;
+    }
+    for (int i = 0; i < GRID; i++) {
+      float u = minf(maxf(((i + .5f) / FINE - PAD) * REGIONS / SIDE - .5f, 0), REGIONS - 1);
+      int k = mini((int)u, REGIONS - 2);
+      u -= k;
+      share[i] = (new[k] * (1 - u) + new[k + 1] * u) / (all[k] * (1 - u) + all[k + 1] * u);
+    }
+    for (int pl = 0; pl < 6; pl++) {
+      float *a = acc[pl] + j * GRID;
+      const float *b = unit[pl] + j * GRID;
+      for (int i = 0; i < GRID; i++) a[i] += share[i] * (b[i] - a[i]);
+    }
+  }
+}
 static int addPhoto(const photo *im) {
   layout();
   pose p;
@@ -988,7 +1019,7 @@ static int addPhoto(const photo *im) {
     if (again && same < .3f) {  // the same picture, but one of the two is too poor to put them together exactly: the better one stays
       takeFine(im, &p, px);
       even();
-      if (quality(unit, 1) <= quality(acc, weightSum)) return info[LUX_STATE] = LUX_POOR;
+      if (quality(unit) <= quality(acc)) return info[LUX_STATE] = LUX_POOR;
       again = 0;
     }
     if (!again) added = 0;
@@ -998,13 +1029,13 @@ static int addPhoto(const photo *im) {
     bent = p;
     even();
     memset(acc, 0, sizeof acc);
-    weightSum = 0;
+    memset(weightSum, 0, sizeof weightSum);
     theClass = cls;
     info[LUX_BITS] = info[LUX_FAILING] = info[LUX_ROUNDS] = 0;
   }
   info[LUX_MATCH] = fit(unit, 0, pilots, cls, 0, 0);
   const float *level = lights[codeOf(cls)->bits];
-  float mean = 0, square = 0, weight = 0;
+  float mean = 0, square = 0, weight[REGIONS * REGIONS];
   for (int k = 0; k < 8; k++) {
     mean += level[k] / 8;
     square += level[k] * level[k] / 8;
@@ -1012,11 +1043,11 @@ static int addPhoto(const photo *im) {
   for (int c = 0; c < 3; c++) {  // how much of the contrast that the screen shows has arrived: the sharper a photo is, the more it counts
     float sharp = minf(1, contrast[c] * mean / rootf(square - mean * mean));
     info[LUX_SHARPNESS + c] = sharp;
-    weight += sharp * sharp / 3;
   }
-  for (int pl = 0; pl < 6; pl++)
-    for (int i = 0; i < GRID * GRID; i++) acc[pl][i] += weight * unit[pl][i];
-  weightSum += weight;
+  // A photo counts by what can be read of it: 4^(2/3 bits), a quarter of that judged by the whole picture and the rest region by region
+  float whole = quality(unit);
+  for (int r = 0; r < REGIONS * REGIONS; r++) weight[r] = fexp(.9242f * (.25f * whole + .75f * bitsIn[r]));
+  blend(weight);
   info[LUX_COUNT] = ++added;
   info[LUX_CLASS] = cls;
   return info[LUX_STATE] = LUX_ADDED;

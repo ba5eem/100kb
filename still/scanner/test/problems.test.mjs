@@ -23,8 +23,8 @@ test('why nothing can be read at all', () => {
 
 test('what comes out and is no file', () => {
   assert.match(contentProblem('version').title, /too old/);
-  assert.match(contentProblem('malformed').title, /no file/);
-  assert.match(contentProblem('checksum').detail, /did not pass the check/);
+  assert.match(contentProblem('malformed').title, /not a file/);
+  assert.match(contentProblem('checksum').detail, /did not pass the check\. Try once more\./, 'a poor photo can be the cause, so the picture is not blamed first');
 });
 
 test('why the photos were not enough', () => {

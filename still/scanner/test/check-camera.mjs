@@ -66,10 +66,13 @@ await run('photos', {
     await choose(first);
     await settled();
     const isEnough = await frame.isVisible('#result'); // for a better reader than today's
-    const { progress, photo } = await report();
+    const { progress, photo, solveMs } = await report();
     if (!isEnough) {
       check((await title()) === 'One photo is not enough' && /kept/.test(await detail()), `after one photo it says "${await title()}": "${await detail()}"`);
-      check(progress.count === 1 && progress.signal > 0.5 && progress.signal < 1, `it has ${JSON.stringify(progress)}`);
+      // the last photo is only added, and the try with all patience follows: a try before it would be the same work twice
+      check(solveMs.length === 1, `the only photo was tried for ${solveMs.length} times`);
+      // a little more than is needed can have got through, and still not the content: the error correction takes some percent more
+      check(progress.count === 1 && progress.signal > 0.5 && progress.signal < 1.15, `it has ${JSON.stringify(progress)}`);
       await shot('one');
       await choose(...others);
     }
