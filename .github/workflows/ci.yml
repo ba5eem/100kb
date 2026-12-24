@@ -94,11 +94,16 @@ jobs:
         run: |
           python="$RUNNER_TEMP/venv/bin/python"
           node still/sim/draw.mjs --test-file "$RUNNER_TEMP/picture"
-          for film in "film 4" "album 7"; do # a preset, and one photo more than the README says it takes
+          for film in "film 3" "album 4"; do # a preset, and one photo more than the README says it takes
             read -r preset shots <<< "$film"
             "$python" still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/$preset" --preset "$preset" --shots "$shots"
             node still/sim/read-shots.mjs "$RUNNER_TEMP/$preset" "$RUNNER_TEMP/picture.bin"
           done
+
+      - name: Photos far out of focus, in which every point of the screen is a disc two pixels of the picture wide
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/blurred" --preset quad --defocus 4.5 --shots 2
+          node still/sim/read-shots.mjs "$RUNNER_TEMP/blurred" "$RUNNER_TEMP/picture.bin"
 
   end-to-end:
     name: Animated code, from page to scanner

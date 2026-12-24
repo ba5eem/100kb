@@ -15,8 +15,11 @@ format is called Lux. It treats the screen and the camera the way a modem treats
   3,905 of the pixels in advance, learns from them what this camera makes of this screen, and undoes it.
 - **No pixel has to be seen clearly.** For each one the reader works out how likely every colour is, from the sum of several photos of the
   same picture if one is not enough.
-- **A third of the bits are there to repair the others.** The full picture comes out complete, bit for bit, as soon as about six of the nine
-  bits per pixel have arrived. The scanner then checks the SHA-256 of the file.
+- **A third of the bits are there to repair the others.** The full picture comes out complete, bit for bit, as soon as about six and a half
+  of the nine bits per pixel have arrived. The scanner then checks the SHA-256 of the file.
+- **Repairing and measuring take turns.** In a photo that is out of focus, every pixel has run into its neighbours. Whatever the repair
+  finds out about some pixels tells the reader what they have smeared into the others, so the next measurement is sharper, and the next
+  repair gets further.
 
 | part | what it is |
 | --- | --- |
@@ -113,19 +116,26 @@ The app asks for the camera and for nothing else. It contains no networking code
 
 **No real iPhone has been pointed at a real screen yet.** Everything so far is software against software:
 
-- **Screenshots are read** bit for bit at every pixel density, also in Safari on simulated iPhones with iOS 18, 26 and 27.
-- **Simulated photos are read** by the scanner page and by the app in the iOS Simulator. The simulated camera has a lens that blurs, a sensor
-  with a colour mosaic and noise, a hand that is never quite straight, and the processing of a phone. This is what the full 100 KB took:
+- **Screenshots are read** bit for bit at every pixel density, also in Apple's Safari on simulated iPhones with iOS 18, 26 and 27: the
+  workflow *Safari, still picture* does that on GitHub's Macs whenever the pages change.
+- **Simulated photos are read** by the scanner page, and by the reader of the app in its tests on Linux. The app itself has not been built
+  by Xcode since it reads still pictures: the workflow *iOS app* builds it and has it read a filmed picture in the iOS Simulator, and its
+  result on the last change is the one to look at. The simulated camera has a lens that blurs, a sensor with a colour mosaic and noise, a
+  hand that is never quite straight, and the processing of a phone. This is what the full 100 KB took:
 
   | what the simulated camera does | camera pixels per pixel of the picture | photos needed |
   | --- | --- | --- |
-  | an iPhone 15 or later at 2x, in front of a computer or a tablet | 4.6 to 6.5 | 1, at 4.6 sometimes 2 |
+  | an iPhone 15 or later at 2x, in front of a computer or a tablet | 4.6 to 6.5 | 1 |
   | an older iPhone, in front of a 24-inch monitor | 5.5 | 1 |
   | in front of the screen of another phone | 5 | 1 |
-  | it loses as much colour as iPhones did in videos of other colourful codes | 5.2 | 3 |
-  | it loses as much colour as iPhones did in photos of such codes | 6.6 | 4 to 6 |
+  | out of focus: every point of the screen becomes a disc 1.8 to 2 pixels of the picture wide | 4.6 to 5 | 1 |
+  | it loses as much colour as iPhones did in videos of other colourful codes | 5.2 | 2 |
+  | the same, and out of focus as well, by a disc 1.3 pixels of the picture wide | 5.2 | 3 |
+  | the same, by a disc 1.7 pixels wide | 5.2 | 8 |
+  | it loses as much colour as iPhones did in photos of such codes | 6.6 | 2 or 3 |
 
-  These are frames of the live camera. Photos from the library have lost a little to JPEG: at 4.6 pixels it took two.
+  These are frames of the live camera. Photos from the library have lost a little to JPEG: at 4.6 pixels it took two. And there is an end
+  to it: with the loss of colour of videos and a disc two pixels wide together, twelve photos were not enough.
 
 - **A real camera can still be worse** than all of these. Then less data helps most, see above. And a scan that does not get there can
   teach the reader: *Save test pictures* in the scanner saves what the camera has seen, and
@@ -157,6 +167,8 @@ node still/sim/draw.mjs --test-file picture                             # pictur
 python3 still/sim/shoot.py picture.png photos --preset film --shots 5   # photographs it
 node still/sim/read-shots.mjs photos picture.bin                        # reads the photos
 ```
+
+`--preset quad --defocus 4.5` takes the camera out of focus: every point becomes a disc with a radius of 4.5 camera pixels.
 
 `ruby tools/gen_xcodeproj.rb` writes the Xcode project. The checks on GitHub run all of this, and on Macs also Safari and the app in the iOS
 Simulator, but only while the repository is public, where that costs nothing.
