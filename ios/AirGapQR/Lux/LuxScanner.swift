@@ -159,12 +159,14 @@ final class LuxScanner: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
 
     // MARK: Photos
 
-    /// Adds a photo from the library and, unless it is the last one, tries to read what there is so far. nil when the file is no picture.
+    /// Adds a photo from the library and, unless it is the last one, tries to read what there is so far. nil when the file is no picture, or
+    /// when the camera's last try has brought the content before the photo had its turn.
     /// - Parameter isLast: no other photo follows. Then it is only added here, so that it counts on the screen at once: `finishPhotos`
     ///   tries next, with all patience, and a quick try before that would be the same work twice.
     func read(photo file: Data, isFirst: Bool, isLast: Bool) async -> ScanReport? {
-        await onReaderQueue { scan in
-            autoreleasepool { () -> ScanReport? in
+        await onReaderQueue { [self] scan in
+            guard locked({ isOpen }) else { return nil } // reading it would only hold up the next scan
+            return autoreleasepool { () -> ScanReport? in
                 guard let photo = PhotoPixels(file) else { return nil }
                 return photo.withBytes {
                     scan.add(rgba: $0, width: photo.width, height: photo.height, stride: photo.stride, isFirst: isFirst, at: ScanClock.now())

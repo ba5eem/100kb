@@ -71,7 +71,10 @@ final class LuxModel: ObservableObject {
 
     // MARK: Private state
 
-    private static let noticeNanoseconds: UInt64 = 10_000_000_000
+    /// Seconds. A photo that has not come out of the library after this time counts as one that cannot be opened.
+    private static let loadingTime: TimeInterval = 60
+    /// The same for the photos after one that did not come: they hardly will either, and nobody should wait a minute for each.
+    private static let shortLoadingTime: TimeInterval = 10
     /// Seconds between two things that VoiceOver says by itself, so that it can finish the first.
     private static let speechInterval: TimeInterval = 4
 
@@ -94,6 +97,8 @@ final class LuxModel: ObservableObject {
     /// When the picture that is being read came into view.
     private var firstSeen: TimeInterval?
     private var arrivedHash: [UInt8]?
+    /// Reads the chosen photos.
+    private var reading: Task<Void, Never>?
     private var noticeTimer: Task<Void, Never>?
     private var lastSpoken: (text: String, time: TimeInterval) = ("", -.infinity)
 
@@ -225,19 +230,29 @@ final class LuxModel: ObservableObject {
         clearNotice()
         stage = .reading
         reconcile()
-        Task { [weak self] in
+        reading = Task { [weak self] in
             await self?.read(photos, before: before)
         }
     }
 
     private func read(_ photos: [PhotoLoader], before: Stage) async {
         var best: ScanReport?
+        var unopened = 0
+        var patience = LuxModel.loadingTime
         let started = ScanClock.now()
         for (index, load) in photos.enumerated() {
             status = status.reading(photo: index + 1, of: photos.count)
             speak(status.title)
             let isLast = index + 1 == photos.count
-            guard let file = await load(), let report = await scanner.read(photo: file, isFirst: best == nil, isLast: isLast) else { continue }
+            let asked = ScanClock.now()
+            let file = await LuxModel.file(from: load, within: patience)
+            guard isStillReading else { return }
+            if file == nil, ScanClock.now() - asked > LuxModel.shortLoadingTime { patience = LuxModel.shortLoadingTime }
+            guard let file, let report = await scanner.read(photo: file, isFirst: best == nil, isLast: isLast) else {
+                guard isStillReading else { return }
+                unopened += 1
+                continue
+            }
             guard take(report, since: started) else { return }
             if LuxModel.usefulness(of: report) >= LuxModel.usefulness(of: best) { best = report }
         }
@@ -246,10 +261,10 @@ final class LuxModel: ObservableObject {
         if let report = await scanner.finishPhotos() {
             guard take(report, since: started) else { return }
         }
-        guard stage == .reading else { return }
+        guard isStillReading else { return }
 
         if notice == nil {
-            show(LuxStatus.verdict(on: best, of: photos.count, nearestFocusMM: captureInfo.minimumFocusDistanceMM))
+            show(LuxStatus.verdict(on: best, of: photos.count, unopened: unopened, nearestFocusMM: captureInfo.minimumFocusDistanceMM))
         }
         switch before {
         case .scanning: stage = .preparing
@@ -257,6 +272,25 @@ final class LuxModel: ObservableObject {
         }
         status = stage == .stopped ? waitingStatus.stopped : status.starting
         reconcile()
+    }
+
+    /// What the loader gives, or nil when it takes too long: without a network, the library may never answer for a photo that is only in
+    /// iCloud. A group of tasks would not do here, because it waits for all of them.
+    private static func file(from load: @escaping PhotoLoader, within time: TimeInterval) async -> Data? {
+        let (answers, end) = AsyncStream<Data?>.makeStream()
+        let loading = Task { _ = end.yield(await load()) }
+        let limit = Task {
+            try? await Task.sleep(nanoseconds: UInt64(time * 1_000_000_000))
+            _ = end.yield(nil)
+        }
+        defer {
+            loading.cancel()
+            limit.cancel()
+        }
+        for await answer in answers {
+            return answer
+        }
+        return nil
     }
 
     private static func usefulness(of report: ScanReport?) -> Int {
@@ -269,9 +303,15 @@ final class LuxModel: ObservableObject {
         }
     }
 
+    /// False when a file has arrived while the chosen photos were read: the last try with the camera's photos may have brought it. Then there
+    /// is nothing left to do for them, also when others have been chosen since. Only for the task that reads them.
+    private var isStillReading: Bool {
+        stage == .reading && !Task.isCancelled
+    }
+
     /// False when there is nothing left to read for: a file has arrived.
     private func take(_ report: ScanReport, since started: TimeInterval) -> Bool {
-        guard stage == .reading else { return false }
+        guard isStillReading else { return false }
         note(report)
         status.count(report)
         switch report.ending {
@@ -349,10 +389,7 @@ final class LuxModel: ObservableObject {
 
         // The screen stays awake while the camera is meant to run, and while chosen photos are read: a blurred one takes up to a minute, nobody
         // touches the screen in that time, and an iPhone that locks itself stops the reading in the middle.
-        let staysAwake = want || stage == .reading
-        if UIApplication.shared.isIdleTimerDisabled != staysAwake {
-            UIApplication.shared.isIdleTimerDisabled = staysAwake
-        }
+        ScreenLock.keepAwake(want || stage == .reading, for: .pictures)
     }
 
     private func askForAccess() {
@@ -400,9 +437,9 @@ final class LuxModel: ObservableObject {
             if stage == .preparing {
                 stage = .scanning
                 status = waitingStatus
-                if notice != nil {
-                    expireNotice()
-                }
+            }
+            if notice != nil {
+                expireNotice()
             }
             refreshDetails()
         case .failure(let error):
@@ -496,13 +533,19 @@ final class LuxModel: ObservableObject {
         if case .envelopeVersionUnsupported = error {
             return "This picture was made by a newer version of the sender. Update this app, or use the page that came with it."
         }
-        // From a photo at the very limit, the error correction can end at a neighbour of the right picture: see still/FORMAT.md. Reading
-        // once more settles that, so the picture is not called damaged at the first time.
-        let next = isFromCamera ? "Reading it again." : "Try once more. If it ends the same way, make the picture again with the Lux sender."
+        // From a photo at the very limit, the error correction can end at a neighbour of the right picture: see still/FORMAT.md. Another
+        // photo settles that, so the picture is not called damaged at the first time. The camera takes the next one by itself. A chosen
+        // file that is read again ends the same way, so there the person is asked for another one.
+        var next = "Reading it again."
+        if !isFromCamera {
+            next = "Take another photo or screenshot of the picture and choose that one."
+            next += " If it ends the same way, make the picture again with the Lux sender."
+        }
         return "The picture was read, but its content did not pass the check. Nothing was saved. \(next)"
     }
 
     private func complete(_ file: ReceivedFile, elapsed: TimeInterval) {
+        reading?.cancel()
         clearNotice()
         stage = .saving
         status = status.saving
@@ -559,19 +602,22 @@ final class LuxModel: ObservableObject {
 
     /// Without the camera there is nothing newer to say, so then the notice stays, and its time begins with the camera.
     private func expireNotice() {
+        let time = LuxModel.nanoseconds(toRead: notice ?? "")
         noticeTimer?.cancel()
         noticeTimer = Task { [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: LuxModel.noticeNanoseconds)
-            } catch {
-                return
-            }
+            try? await Task.sleep(nanoseconds: time)
+            guard !Task.isCancelled else { return }
             self?.noticeExpired()
         }
     }
 
+    /// Half a second for each word, and ten seconds at least.
+    private static func nanoseconds(toRead text: String) -> UInt64 {
+        max(10_000_000_000, UInt64(text.split(separator: " ").count) * 500_000_000)
+    }
+
     private func noticeExpired() {
-        if stage == .scanning || stage == .preparing {
+        if isCameraRunning {
             notice = nil
         }
     }

@@ -116,24 +116,33 @@ extension LuxStatus {
     }
 
     /// Why chosen photos were not enough, and what helps.
-    /// - Parameter report: on the best of them; nil when none could be opened.
-    static func verdict(on report: ScanReport?, of count: Int, nearestFocusMM: Int) -> String {
+    /// - Parameters:
+    ///   - report: on the best of them; nil when none could be opened.
+    ///   - unopened: how many of them could not be opened.
+    static func verdict(on report: ScanReport?, of count: Int, unopened: Int, nearestFocusMM: Int) -> String {
+        let howToOpen = "A photo that is only in iCloud has to be opened in Photos first."
         guard let report else {
             let photo = count == 1 ? "This photo could not be opened." : "None of these photos could be opened."
-            return "\(photo) A photo that is only in iCloud has to be opened in Photos first."
+            return "\(photo) \(howToOpen)"
         }
-        let photo = count == 1 ? "The photo" : "The photos"
+        let why = whyNotEnough(report, isOne: count - unopened == 1, nearestFocusMM: nearestFocusMM)
+        return unopened == 0 ? why : "\(why) \(unopened) of the \(count) photos could not be opened. \(howToOpen)"
+    }
+
+    private static func whyNotEnough(_ report: ScanReport, isOne: Bool, nearestFocusMM: Int) -> String {
+        let photo = isOne ? "The photo" : "The photos"
+        let was = isOne ? "was" : "were"
         switch report.advice {
         case .aim, .showCorners:
             return "\(photo) did not show the whole picture. All four corners must be visible, without reflections."
         case .goCloser, .useWideView:
             return "\(photo) showed the picture too small. Take one from closer, but \(distance(nearestFocusMM)) away."
         case .sharpen:
-            return "\(photo) was not sharp enough. Hold still, or move back a little."
+            return "\(photo) \(was) not sharp enough. Hold still, or move back a little."
         case .nightMode:
             return "\(photo) lacked blue light. Turn off night mode on the other screen."
         case .holdStill, .moreLight:
-            return "\(photo) was not enough. Add another one, or go on with the camera."
+            return "\(photo) \(was) not enough. Add another one, or go on with the camera."
         }
     }
 }

@@ -255,10 +255,8 @@ final class ScannerModel: ObservableObject {
             }
         }
 
-        // The screen stays awake only while the camera is meant to run.
-        if UIApplication.shared.isIdleTimerDisabled != want {
-            UIApplication.shared.isIdleTimerDisabled = want
-        }
+        // This scanner keeps the screen awake only while its camera is meant to run.
+        ScreenLock.keepAwake(want, for: .movingCode)
         if want {
             startTicker()
         } else {
