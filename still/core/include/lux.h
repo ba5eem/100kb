@@ -32,9 +32,9 @@ enum { LUX_BT601 = 1, LUX_LIMITED = 2 };  // flags: colour matrix (otherwise BT.
 int lux_add_planes(const uint8_t *y, int width, int height, int stride, const uint8_t *cb, const uint8_t *cr, int cstride, int cstep,
                    int flags);
 
-// 1: done, the content is there. 0: add more. The filter and the error correction take turns: none to 4 for most photos, 10 to 20 for
+// 1: done, the content is there. 0: add more. The filter and the error correction take turns: none to 4 for most photos, about fifteen for
 // one far out of focus that can just be read. effort 1, 2, 3: more photos will follow, so a try ends as soon as it is not getting there fast, and
-// after 4, 8 or 32 turns at the latest. 4: nothing else will come, so it goes on for as long as it gets anywhere at all, up to 32 turns.
+// after 3, 7 or 31 turns at the latest. 4: nothing else will come, so it goes on for as long as it gets anywhere at all, up to 31 turns.
 int lux_solve(int effort);
 // The WebAssembly build imports a function env.lux_turn(turn) and calls it from lux_solve as a sign of life: with 0 when it has found
 // that there is a chance, and after each turn with the number of turns so far. LUX_BITS is up to date then.
@@ -47,7 +47,7 @@ enum {
   LUX_MATCH,  // how well the last photo fits the known colours of the reference modules, 0..1. Low when it is blurred or taken from afar
   LUX_BITS,   // how many bits per module got through at the last lux_solve; the content takes LUX_NEED of them. A blurred photo starts up
               // to a bit below that, and gets there turn by turn. A try can end a little above without the content: the error correction
-              // takes some percent more than the least
+              // takes some percent more than the least. And well above, when much of the picture is hidden
   LUX_COUNT,  // photos added
   LUX_ROUNDS,
   LUX_CLASS,

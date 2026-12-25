@@ -100,9 +100,9 @@ export class StillReader {
    * Tries to get the content out of what has been added. Returns false soon when that is hopeless. A sharp photo takes a few
    * seconds, a blurred one that can just be read several times as long.
    * @param {number} effort 3: more photos will follow, so a try that is not getting there fast is given up. 4: nothing else will
-   *        come, so it goes on for as long as it gets anywhere at all. 1 and 2 are 3 with at most 4 and 8 turns
+   *        come, so it goes on for as long as it gets anywhere at all. 1 and 2 are 3 with at most 3 and 7 turns
    * @param {((turn: number) => void) | null} onTurn  called while it works, once it knows that there is a chance: first with 0, then
-   *        after each of the up to 32 turns that the filter and the error correction take. `info.bits` is up to date then
+   *        after each of the up to 31 turns that the filter and the error correction take. `info.bits` is up to date then
    */
   solve(effort = 3, onTurn = null) {
     this.#solvedAt = this.info.count;
@@ -124,7 +124,8 @@ export class StillReader {
    *        but cannot be put together with them: the reader starts over by itself
    * bits, need: bits per module that got through at the last solve(), and how many the content takes. bits / need is the progress.
    *        A blurred photo starts up to a fifth below, and gets there while solve() works. A try can also end a little above 1
-   *        without the content: the error correction takes some percent more than the least
+   *        without the content: the error correction takes some percent more than the least. And well above 1, when much of the
+   *        picture is hidden
    * hidden: 0 … 1, the share of the reference modules that the last solve() took for hidden behind something: a finger, a glare
    * match: 0 … 1, how well the last photo fits what is known of every picture. Low when it is blurred, or taken from too far away
    */

@@ -157,7 +157,7 @@ Nothing here is prescribed; this is what [core/](core) does.
    steps 4 and 5: the filter now knows the neighbours of each module far better than from the light alone, and gets more out of its light, which
    in turn helps the error correction. What a module has said about itself is taken out of what comes back to it. Most photos need none to four
    such turns. One that is far out of focus starts up to a bit per module below what the content takes, and gets there in about fifteen; there
-   are 32 at most. A try is given
+   are 31 at most. A try is given
    up when the number of failing checks stops falling: by a twentieth in two turns after five of them, or, while more photos will follow, by a
    tenth in two turns after two. The next photo then helps more than more turns.
 

@@ -16,6 +16,7 @@ import json
 import multiprocessing
 import pathlib
 import re
+import shutil
 import subprocess
 import tempfile
 
@@ -28,7 +29,8 @@ COLUMN, COLUMNS_PER_BIT = 1520, 272  # of the error-correcting code
 
 def build(folder):
     library = pathlib.Path(folder) / 'lux.so'
-    subprocess.run(['clang', '-O3', '-march=native', '-ffast-math', '-DLUX_TEST', '-shared', '-fPIC', '-o', library, CORE / 'lux.c', '-lm'], check=True)
+    compiler = shutil.which('clang-18') or 'clang'  # as ../core/build-wasm.sh takes it
+    subprocess.run([compiler, '-O3', '-march=native', '-ffast-math', '-DLUX_TEST', '-shared', '-fPIC', '-o', library, CORE / 'lux.c', '-lm'], check=True)
     return str(library)
 
 

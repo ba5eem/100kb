@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { packPayload } from '../js/payload.js';
 import { ADDED, NOTHING, POOR } from '../js/reader.js';
-import { blurred, covered, developed, newReader, noisy, photo, planes, sha256, spotted, striped, testBytes, testPayload, wavy, within } from './pictures.mjs';
+import { darkFrames, fifthHidden, muchNoise } from './frames.mjs';
+import { blurred, covered, developed, newReader, photo, planes, sha256, spotted, striped, testBytes, testPayload, wavy, within } from './pictures.mjs';
 
 const reader = await newReader();
 beforeEach(() => reader.reset());
@@ -57,9 +58,9 @@ test('photos of one picture stay together, sharp and blurred ones', () => {
 });
 
 test('a picture of which a fifth is hidden is read all the same', () => {
-  assert.equal(add(covered(photo(0), { share: 0.45, colour: [128, 128, 128] })), ADDED);
+  assert.equal(add(fifthHidden.make()), ADDED);
   assert.equal(reader.solve(), true);
-  assert.equal(sha256(reader.payload()), sha256(testPayload(0)));
+  assert.equal(sha256(reader.payload()), sha256(testPayload(fifthHidden.classIndex)));
   // Not all of what is hidden counts as hidden module by module: most of it is known by its region, which is rough as a whole.
   const { hidden } = reader.info;
   assert.ok(hidden > 0.04 && hidden < 0.23, `${(100 * hidden).toFixed(1)} % of the reference modules count as hidden`);
@@ -67,9 +68,9 @@ test('a picture of which a fifth is hidden is read all the same', () => {
 
 test('much noise is not taken for something in front of the picture', () => {
   // The noise is as strong as the light itself. A module that is seen shows nearly any light then, and so does one that is hidden.
-  assert.equal(add(noisy(photo(5, { scale: 1.5 }), 150)), ADDED);
+  assert.equal(add(muchNoise.make()), ADDED);
   assert.equal(reader.solve(), true);
-  assert.equal(sha256(reader.payload()), sha256(testPayload(5)));
+  assert.equal(sha256(reader.payload()), sha256(testPayload(muchNoise.classIndex)));
   const { hidden } = reader.info;
   assert.ok(hidden < 0.03, `${(100 * hidden).toFixed(1)} % of the reference modules count as hidden, and nothing is in front of them`);
 });
@@ -172,16 +173,16 @@ for (const tint of [128, 127]) {
   });
 }
 
-for (const [name, colour, scale, coding] of [
-  ['black in a frame of limited range', [0, 0, 0], 2, { limited: true }],
-  ['nearly black', [0, 0, 3], 5, {}],
-  ['black in a frame as older cameras make it', [0, 0, 0], 3, { format: 'I420', bt601: true, limited: true }],
-]) {
+// In the dark an index must not leave its table (even() in ../core/read.h), and these tests see that by luck only: WebAssembly stops when
+// an address leaves the reader's whole memory, not when an index leaves a table. Take the limits off that index, and two of the three
+// get that far while the third is read; so is the first with a window a few pixels wider. The guard is native/check.mjs, which gives the
+// same frames to a build that stops at any index outside its table.
+for (const { name, classIndex, make } of darkFrames) {
   test(`a dark thing in front of the picture, whose light comes out below nothing, hides what is behind it and no more: ${name}`, () => {
-    const { data, frame } = planes(covered(photo(1, { scale }), { share: 0.4, colour }), coding);
+    const { data, frame } = make();
     assert.equal(reader.addPlanes(data, frame), ADDED);
     assert.equal(reader.solve(), true);
-    assert.equal(sha256(reader.payload()), sha256(testPayload(1)));
+    assert.equal(sha256(reader.payload()), sha256(testPayload(classIndex)));
   });
 }
 

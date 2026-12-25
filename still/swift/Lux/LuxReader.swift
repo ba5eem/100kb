@@ -127,7 +127,7 @@ public final class LuxReader: @unchecked Sendable {
     /// Tries to get the content out of what has been added. Returns false soon when that is hopeless. A sharp photo takes a few seconds,
     /// a blurred one that can just be read several times as long.
     /// - Parameter effort: 3: more photos will follow, so a try that is not getting there fast is given up. 4: nothing else will come, so
-    ///   it goes on for as long as it gets anywhere at all. 1 and 2 are 3 with at most 4 and 8 turns.
+    ///   it goes on for as long as it gets anywhere at all. 1 and 2 are 3 with at most 3 and 7 turns.
     public func solve(effort: Int = 3) -> Bool {
         inTurn {
             plan.tried(count: info.count, thoroughly: effort >= 4)

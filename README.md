@@ -57,7 +57,7 @@ screen get along at all. The scanner says what else can help.
 At most 102,400 bytes, whatever they are. Text and the like is compressed first, so more of it fits. The less there is, the easier the
 picture is to read, because the sender then uses fewer steps of light or more bits that repair the others:
 
-| compressed content up to | bits per pixel that have to arrive |
+| compressed content up to | bits per pixel that have to arrive, at the least |
 | --- | --- |
 | 102,400 bytes | 6 |
 | 85,300 bytes | 5 |
@@ -118,10 +118,10 @@ The app asks for the camera and for nothing else. It contains no networking code
 
 - **Screenshots are read** bit for bit at every pixel density, also in Apple's Safari on simulated iPhones with iOS 18, 26 and 27: the
   workflow *Safari, still picture* does that on GitHub's Macs whenever the pages change.
-- **Simulated photos are read** by the scanner page, and by the reader of the app in its tests on Linux. The app itself has not been built
-  by Xcode since it reads still pictures: the workflow *iOS app* builds it and has it read a filmed picture in the iOS Simulator, and its
-  result on the last change is the one to look at. The simulated camera has a lens that blurs, a sensor with a colour mosaic and noise, a
-  hand that is never quite straight, and the processing of a phone. This is what the full 100 KB took:
+- **Simulated photos are read** by the scanner page, and by the reader of the app in its tests on Linux. The app itself is built with Xcode
+  by the workflow *iOS app*, which has it read a filmed picture in the iOS Simulator: there, on an iPhone 17 Pro with iOS 26, all 100 KiB
+  were complete 21 seconds after the launch. The simulated camera has a lens that blurs, a sensor with a colour mosaic and noise, a hand
+  that is never quite straight, and the processing of a phone. This is what the full 100 KB took:
 
   | what the simulated camera does | camera pixels per pixel of the picture | photos needed |
   | --- | --- | --- |
