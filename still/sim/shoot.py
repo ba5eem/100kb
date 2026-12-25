@@ -65,8 +65,9 @@ def main():
     films, files = [], []
     for k in range(a.shots):  # a hand never holds still: each shot is a little different
         rng = np.random.default_rng(1000 * a.seed + k)
-        look = dict(tilt=tuple(rng.normal(0, 3, 2)), roll=rng.normal(0, 1.5))
-        shot = camera.shoot(picture, **{**settings, 'scale': settings['scale'] * (1 + rng.normal(0, .01))}, look=look, seed=10 * a.seed + k)
+        look = {'tilt': (0, 0), 'roll': 0, **settings.get('look', {})}
+        look.update(tilt=tuple(rng.normal(look['tilt'], 3)), roll=rng.normal(look['roll'], 1.5))
+        shot = camera.shoot(picture, **{**settings, 'scale': settings['scale'] * (1 + rng.normal(0, .01)), 'look': look}, seed=10 * a.seed + k)
         if a.frame:
             shot = in_frame(*shot, *map(int, a.frame.split('x')), rng)
         films.append(shot)

@@ -93,11 +93,11 @@ jobs:
             node "still/scanner/test/check-$check.mjs"
           done
 
-      - name: Photos with as little colour as real iPhones left in those of other codes
+      - name: Photos with as little colour as real iPhones left in those of other codes, of a flickering screen, of a lamp's reflection, overexposed, and at an angle
         run: |
           python="$RUNNER_TEMP/venv/bin/python"
           node still/sim/draw.mjs --test-file "$RUNNER_TEMP/picture"
-          for film in "film 3" "album 4"; do # a preset, and one photo more than the README says it takes
+          for film in "film 3" "album 4" "bands 2" "lamp 3" "bright 5" "angle 3"; do # a preset, and how many photos it may take
             read -r preset shots <<< "$film"
             "$python" still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/$preset" --preset "$preset" --shots "$shots"
             node still/sim/read-shots.mjs "$RUNNER_TEMP/$preset" "$RUNNER_TEMP/picture.bin"

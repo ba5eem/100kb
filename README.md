@@ -120,7 +120,7 @@ The app asks for the camera and for nothing else. It contains no networking code
   workflow *Safari, still picture* does that on GitHub's Macs whenever the pages change.
 - **Simulated photos are read** by the scanner page, and by the reader of the app in its tests on Linux. The app itself is built with Xcode
   by the workflow *iOS app*, which has it read a filmed picture in the iOS Simulator: there, on an iPhone 17 Pro with iOS 26, all 100 KiB
-  were complete about 20 seconds after the launch. Then a test taps its way through the app, on a large iPhone and on the smallest,
+  were complete 18 to 30 seconds after the launch. Then a test taps its way through the app, on a large iPhone and on the smallest,
   and gives it a screenshot and photos from the photo library. The simulated camera has a lens that blurs, a sensor with a colour mosaic
   and noise, a hand that is never quite straight, and the processing of a phone. This is what the full 100 KB took:
 
@@ -129,6 +129,10 @@ The app asks for the camera and for nothing else. It contains no networking code
   | an iPhone 15 or later at 2x, in front of a computer or a tablet | 4.6 to 6.5 | 1 |
   | an older iPhone, in front of a 24-inch monitor | 5.5 | 1 |
   | in front of the screen of another phone | 5 | 1 |
+  | in front of a screen that flickers: bands that are 30% brighter or darker than the rest | 4.6 | 1 or 2 |
+  | a lamp is reflected in the screen, in its middle three times as bright as white | 4.6 | 2 |
+  | overexposed, in front of a 24-inch monitor: white is cut off | 4.6 | 3 to 5 |
+  | held at an angle: turned by 45 degrees, and tilted by 20 | 4.6 | 2 or 3 |
   | out of focus: every point of the screen becomes a disc 1.8 to 2 pixels of the picture wide | 4.6 to 5 | 1 |
   | it loses as much colour as iPhones did in videos of other colourful codes | 5.2 | 2 |
   | the same, and out of focus as well, by a disc 1.3 pixels of the picture wide | 5.2 | 3 |

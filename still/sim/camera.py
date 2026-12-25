@@ -25,6 +25,10 @@ PRESETS = {
     'dim': dict(scale=4.2, lens=1.4, full_well=1500, exposure=0.35),
     'corner': dict(scale=4.2, lens=0.9, corner=2.6),  # sharp in the middle, soft towards one corner
     'phone': dict(scale=4.0, screen='oled', ratio=3, flicker=dict(depth=0.15, share=0.2, period=520, shutter=800)),  # shown by another phone
+    'bands': dict(scale=4.6, quad=True, flicker=dict(depth=1, share=0.5, period=700, shutter=1000)),  # a dimmed screen that is off half the time
+    'lamp': dict(scale=4.6, quad=True, lamp=(3, 12)),  # reflected in the screen
+    'bright': dict(scale=4.6, quad=True, exposure=1, image=dict(target=1.1)),  # overexposed: white is cut off
+    'angle': dict(scale=4.6, quad=True, look=dict(roll=45, tilt=(15, 15), distance=2)),  # from nearby, turned, and not straight above
     'film': dict(scale=5.2, image=dict(tone=0.4, local=0.15, noise_reduction=0.8, sharpen=0.5, sharpen_sigma=1.4, noise=1.5,
                                        colour_blur=(1.5, 1.8), colour_noise=11, grain=1.5, suppress=0.4, moire=8)),
     'album': dict(scale=6.6, image=dict(tone=0.5, local=0.2, noise_reduction=0.8, sharpen=0.5, sharpen_sigma=1.4, noise=1.5,
@@ -68,7 +72,8 @@ def screen_light(picture, screen='lcd', ratio=1, contrast=1000):
 
 
 def view(width, height, scale, tilt=(3, 4), roll=2.0, distance=4.0, warp=0.6, seed=0):
-    """Which place of the picture each camera pixel sees. distance: in widths of the picture; warp: bends that no flat view explains."""
+    """Which place of the picture each camera pixel sees. tilt: how far the screen leans, about the level and about the upright line through its
+    middle; roll: how far the picture is turned; all in degrees. distance: in widths of the picture; warp: bends that no flat view explains."""
     rng = np.random.default_rng(seed)
     ax, ay, az = np.radians([tilt[0], tilt[1], roll])
     turn_x = np.array([[1, 0, 0], [0, np.cos(ax), -np.sin(ax)], [0, np.sin(ax), np.cos(ax)]])
@@ -76,9 +81,11 @@ def view(width, height, scale, tilt=(3, 4), roll=2.0, distance=4.0, warp=0.6, se
     turn_z = np.array([[np.cos(az), -np.sin(az), 0], [np.sin(az), np.cos(az), 0], [0, 0, 1]])
     turn = turn_z @ turn_y @ turn_x
     away = distance * width
-    n = int(np.ceil(max(width, height) * scale * 1.06 + 24)) // 4 * 4
     middle = np.array([[1, 0, -width / 2], [0, 1, -height / 2], [0, 0, 1]])
     pose = np.array([[turn[0, 0], turn[0, 1], 0], [turn[1, 0], turn[1, 1], 0], [turn[2, 0], turn[2, 1], away]])
+    corners = pose @ middle @ np.array([[0, width, width, 0], [0, 0, height, height], [1, 1, 1, 1]])
+    room = max(1.06 * max(width, height), 2 * away * np.abs(corners[:2] / corners[2]).max())  # it takes more when it is turned
+    n = int(np.ceil(room * scale + 24)) // 4 * 4
     lens = np.array([[scale * away, 0, n / 2 + rng.uniform(-.5, .5)], [0, scale * away, n / 2 + rng.uniform(-.5, .5)], [0, 0, 1]])
     back = np.linalg.inv(lens @ pose @ middle)
     y, x = np.mgrid[0:n, 0:n].astype(np.float32)
@@ -122,14 +129,18 @@ def flicker_bands(rows, phase, depth, share, period, shutter):
     return (light / (1 - depth * share)).astype(np.float32)
 
 
-def expose(planes, gx, gy, full_well=6000, exposure=0.5, read_noise=3, quad=False, around=1, flicker=None, seed=1):
+def expose(planes, gx, gy, full_well=6000, exposure=0.5, read_noise=3, quad=False, around=1, flicker=None, lamp=None, seed=1):
     """The mosaic of raw colours, 0..1. exposure: the share of the full well (in electrons) that white fills; around: the light of the page around
-    the picture, where 1 is white like the sender's; flicker: see flicker_bands."""
+    the picture, where 1 is white like the sender's; flicker: see flicker_bands; lamp: how bright the reflection of one is in its middle, where 1
+    is white, and how wide (sigma), in pixels of the picture."""
     rng = np.random.default_rng(seed)
     at = (gx * SAMPLES - 0.5, gy * SAMPLES - 0.5)
     light = np.stack([cv2.remap(p, *at, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=around) for p in planes], -1)
     if flicker:
         light *= flicker_bands(len(light), np.random.default_rng(seed + 1).uniform(), **flicker)[:, None, None]
+    if lamp:
+        away = (gx - 0.65 * planes[0].shape[1] / SAMPLES) ** 2 + (gy - 0.4 * planes[0].shape[0] / SAMPLES) ** 2
+        light += lamp[0] * np.exp(-away / (2 * lamp[1] ** 2))[..., None]
     raw = light @ CROSSTALK.T
     y, x = np.mgrid[0:gx.shape[0], 0:gx.shape[1]]
     if quad:
@@ -155,6 +166,10 @@ def fill_colours(mosaic, colour, quad=False):
 def develop(rgb, exposure=0.5, target=0.5, noise_reduction=0.5, sharpen=0.6, sharpen_sigma=1.2, tone=0.25, local=0.08, noise=0,
             colour_blur=None, colour_noise=0, grain=1.2, suppress=0, moire=0, seed=2):
     """What the phone makes of the raw colours. Returns brightness, and Cb and Cr at half the size (BT.601, full range), 8 bits.
+
+    target: how bright white becomes, where 1 is the most that a photo can show; above that it is cut off. noise_reduction, tone, local, sharpen:
+    how strong the noise reduction, the tone curve, the gain that differs from place to place, and the sharpening are; sharpen_sigma: how far
+    the last one reaches.
 
     noise, colour_noise: added to brightness and to colour, in steps of 1/255; grain: how coarse the latter is. colour_blur: sigma of Cb and
     of Cr, everything together, in camera pixels; without it colour is blurred as noise_reduction says. suppress: how much of the colour
