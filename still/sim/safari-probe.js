@@ -21,12 +21,7 @@ async function until(condition, seconds) {
   }
 }
 
-let failures = 0;
-
-async function check(name, ok, details) {
-  if (!ok) failures++;
-  await tell('check', { name, ok: !!ok, details });
-}
+const check = (name, ok, details) => tell('check', { name, ok: !!ok, details });
 
 const expected = toHex(sha256(testBytes()));
 
@@ -120,15 +115,15 @@ async function main() {
   await until(() => report().phase === 'scanning', 20);
   await receives('100 KiB from a stand-in for the camera', 120);
   end();
-  await tell('end', { failures });
 }
 
 window.addEventListener('error', (event) => {
-  failures++;
   tell('error', { message: String(event.message), at: `${event.filename}:${event.lineno}:${event.colno}`, stack: event.error && event.error.stack });
 });
 window.addEventListener('unhandledrejection', (event) => {
-  failures++;
   tell('error', { message: `unhandled: ${event.reason}` });
 });
-document.addEventListener('DOMContentLoaded', () => main().catch((error) => tell('end', { failures: failures + 1, error: `${error}\n${error.stack}` })));
+document.addEventListener('DOMContentLoaded', async () => {
+  await main().catch((error) => tell('error', { message: `the check itself: ${error}`, stack: error.stack }));
+  await tell('end');
+});
