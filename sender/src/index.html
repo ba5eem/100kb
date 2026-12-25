@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirGap QR sender</title>
+<meta name="claude:search" content="AirGap QR sender shows a file or a piece of text as an animated QR code, at most 380 pixels wide, for one-way transfer to an iPhone running the AirGap QR scanner. Choose a file, type text or use the 100 KiB sample, pick a speed, and point the phone at the code. A light instrument-panel page with the flickering code on the left and transfer figures on the right. Also called an animated QR, fountain-code QR stream or optical data link.">
+<!-- Single file, no network: every script, style and font below is inline so the page works on an air-gapped machine. -->
+<!--__NOTICES__-->
+<style>
+/*__APP_CSS__*/
+</style>
+</head>
+<body>
+<main class="bench">
+
+  <section class="emitter" aria-labelledby="emitter-title">
+    <header class="emitter-bar">
+      <h2 id="emitter-title" class="tag">Emitter</h2>
+      <p class="status" id="status"><span class="lamp" aria-hidden="true"></span><span id="status-text">Preparing</span></p>
+      <p class="counter"><span class="unit">code</span> <span id="seq">0</span></p>
+    </header>
+
+    <div class="plate">
+      <canvas id="code" width="380" height="380" style="width:380px;height:380px" role="img" aria-label="Animated QR code"></canvas>
+    </div>
+
+    <div class="dimension" aria-hidden="true"><span class="tick"></span><span class="line"></span><span class="tick"></span></div>
+    <p class="limit"><b><span id="width-px">375</span> <span id="width-unit">px wide</span></b> · limit 380<br><span id="module-note">3 px per module</span><span id="time-note"></span></p>
+
+    <div class="transport">
+      <button type="button" id="toggle" class="button primary">Pause</button>
+      <button type="button" id="restart" class="button">Restart at code 0</button>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="page-title">
+    <header class="masthead">
+      <h1 id="page-title">AirGap QR</h1>
+      <p class="lede">One-way transfer by light. This code changes several times a second; the scanner on the iPhone collects the frames and rebuilds the file. Nothing travels back.</p>
+    </header>
+
+    <div class="group">
+      <h2 class="tag">Payload</h2>
+      <div class="source-row">
+        <input type="file" id="file" class="visually-hidden">
+        <label class="button" for="file">Choose a file</label>
+        <button type="button" id="text-toggle" class="button" aria-expanded="false" aria-controls="text-box">Type or paste text</button>
+        <button type="button" id="sample" class="button">Use the 100 KiB sample</button>
+      </div>
+      <div id="text-box" class="text-box" hidden>
+        <label for="text" class="visually-hidden">Text to send</label>
+        <textarea id="text" rows="5" spellcheck="false" placeholder="Text to send"></textarea>
+        <button type="button" id="text-send" class="button primary">Send this text</button>
+      </div>
+      <p class="hint">Or drop a file anywhere on this page. The file stays in this browser tab.</p>
+      <p class="error" id="error" role="alert" hidden></p>
+    </div>
+
+    <div class="group">
+      <h2 class="tag">Speed</h2>
+      <div class="presets" role="radiogroup" aria-label="Speed preset" id="presets"></div>
+      <p class="hint" id="preset-note"></p>
+      <details class="tune">
+        <summary>Fine tune</summary>
+        <div class="tune-grid">
+          <label for="version">Code size <output id="version-out">25</output></label>
+          <input type="range" id="version" min="10" max="40" step="1" value="25">
+          <label for="rate">Codes per second <output id="rate-out">12</output></label>
+          <input type="range" id="rate" min="4" max="30" step="1" value="12">
+        </div>
+        <label class="check"><input type="checkbox" id="device-pixels"> Count the 380 px in physical screen pixels</label>
+        <p class="hint">Off, the limit is 380 CSS pixels, the unit web pages are laid out in. On a high-density screen that is more than 380 physical pixels; turn this on if your limit is meant in those.</p>
+      </details>
+    </div>
+
+    <div class="group">
+      <h2 class="tag">Transfer</h2>
+      <dl class="readout">
+        <div><dt>File</dt><dd id="r-file">—</dd></div>
+        <div><dt>Size</dt><dd id="r-size">—</dd></div>
+        <div><dt>Sent as</dt><dd id="r-wire">—</dd></div>
+        <div><dt>Codes needed</dt><dd id="r-codes">—</dd></div>
+        <div><dt>Each code carries</dt><dd id="r-block">—</dd></div>
+        <div><dt>Speed</dt><dd id="r-speed">—</dd></div>
+        <div><dt>Scan time</dt><dd id="r-time">—</dd></div>
+        <div class="wide"><dt>SHA-256</dt><dd id="r-hash" class="hash">—</dd></div>
+      </dl>
+      <p class="hint">The scanner shows the same SHA-256 when the file has arrived intact.</p>
+    </div>
+
+    <div class="group">
+      <h2 class="tag">Scanning</h2>
+      <ol class="steps">
+        <li>Turn this screen's brightness up.</li>
+        <li>Open the scanner on the iPhone. Fit the whole code between its marks, from at least 25 cm (10 inches) away.</li>
+        <li>Keep still until the file is there. Start at any moment; missed codes do not matter.</li>
+      </ol>
+      <p class="hint">If progress is slow, first hold the phone steadier or a little closer. Choosing Steady helps too, but starts the transfer over. The code flickers quickly; pause it when you are done.</p>
+    </div>
+  </section>
+
+</main>
+<noscript><p class="error">This page needs JavaScript to draw the code.</p></noscript>
+<script>
+/*__APP_JS__*/
+</script>
+</body>
+</html>

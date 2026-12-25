@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lux scanner</title>
+<meta name="description" content="Reads the still picture of the Lux sender with an iPhone's camera, or from photos of it, and gives back the file that is in it, without any network.">
+<meta name="claude:search" content="Lux scanner reads one still picture of 380 by 380 pixels, made by the Lux sender, with an iPhone's camera, and gives back the file of up to 100 KB that is in it. Start the camera, hold the picture inside the square until the signal is complete, then save the file or copy the text. Photos and screenshots of the picture work too. A dark, phone-sized page with a square finder on top; the result appears as a white slip with the file's SHA-256. Also called a high-capacity colour barcode reader or optical data link.">
+<meta name="theme-color" content="#0f1316">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath fill='%23fff' d='M0 0h18v18H0z'/%3E%3Cpath d='M2 2h14v14H2zM4 4v10h10V4zM6 6h6v6H6z' fill-rule='evenodd'/%3E%3C/svg%3E">
+<!-- Single file, no network: every script, style, font and the reader itself is inline. -->
+<!--__NOTICES__-->
+<style>
+/*__APP_CSS__*/
+</style>
+</head>
+<body>
+<main>
+  <header class="masthead">
+    <h1>Lux scanner</h1>
+    <button type="button" class="button" id="stop" hidden>Stop</button>
+  </header>
+
+  <section id="scan" aria-labelledby="title">
+    <div class="finder" id="finder">
+      <video id="video" playsinline muted disablepictureinpicture aria-hidden="true" tabindex="-1"></video>
+      <canvas id="view" width="1" height="1" role="img" aria-label="What the scanner sees"></canvas>
+      <svg class="marks" viewBox="0 0 100 100" aria-hidden="true">
+        <path class="casing" d="M4 18V4h14M82 4h14v14M96 82v14H82M18 96H4V82" />
+        <path class="mark" d="M4 18V4h14M82 4h14v14M96 82v14H82M18 96H4V82" />
+        <g class="found" id="found">
+          <polygon class="casing" points="" />
+          <polygon class="outline" points="" />
+        </g>
+      </svg>
+      <div class="zoom" id="zoom" role="group" aria-label="Zoom" hidden>
+        <button type="button" value="1" aria-pressed="false">1×</button>
+        <button type="button" value="2" aria-pressed="true">2×</button>
+      </div>
+      <div class="start" id="start">
+        <button type="button" class="button primary" id="camera">Start the camera</button>
+        <input type="file" id="photos" class="visually-hidden" accept="image/*" multiple>
+        <label class="button" for="photos" id="photos-label">Choose a photo</label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="heading" role="status">
+        <h2 id="title" tabindex="-1">Scan the picture</h2>
+        <p id="detail">Show it with the Lux sender on another screen. The file is read on this phone and goes nowhere else.</p>
+        <ul id="tips" hidden></ul>
+      </div>
+      <div class="signal" id="signal" hidden>
+        <div class="reading" id="progress" role="progressbar" aria-label="Signal" aria-valuemin="0" aria-valuemax="100">
+          <p class="label" aria-hidden="true">Signal</p>
+          <p class="figure" id="percent" aria-hidden="true">0 %</p>
+          <div class="scale" aria-hidden="true"><div id="level"></div></div>
+          <p id="count" aria-hidden="true"></p>
+        </div>
+        <button type="button" class="link" id="forget" hidden>Start over</button>
+      </div>
+      <div class="offer" id="offer" hidden>
+        <button type="button" class="button save-shots">Save test pictures</button>
+        <p class="hint shots-note" role="status"></p>
+      </div>
+    </div>
+
+    <details id="how">
+      <summary>How to use photos</summary>
+      <ol>
+        <li>In the Camera app, tap 2×. If there is no such button, spread two fingers until it says 2×.</li>
+        <li>Hold the phone straight over the picture, about 20 cm (8 inches) away. If a small flower appears, tap it to turn it off: that lens is not as sharp.</li>
+        <li>Tap the picture to focus, hold still, and take five photos, moving the phone a little between them.</li>
+        <li>Here, tap Choose a photo, then Photo Library. Tap Options, choose Current, and pick all of them: otherwise the iPhone hands over copies that have lost some detail.</li>
+      </ol>
+      <p>In Safari, the live camera on this page usually does better. A screenshot of the picture works too, and one is enough.</p>
+    </details>
+  </section>
+
+  <section id="result" class="slip" aria-labelledby="result-title" hidden>
+    <h2 id="result-title" tabindex="-1">File received</h2>
+    <p class="name" id="r-name" dir="auto"></p>
+    <p class="facts" id="r-facts"></p>
+    <img id="r-image" alt="The received picture" hidden>
+    <pre id="r-text" tabindex="0" dir="auto" aria-label="Beginning of the text" hidden></pre>
+    <p class="hint" id="r-partial" hidden>Only the beginning is shown. Copy text copies all of it.</p>
+    <div class="actions">
+      <button type="button" class="button primary" id="save">Save file</button>
+      <button type="button" class="button" id="download" hidden>Download</button>
+      <button type="button" class="button" id="copy" hidden>Copy text</button>
+    </div>
+    <p class="hint" id="r-note" role="status"></p>
+    <h3>SHA-256</h3>
+    <p class="hash" id="r-hash" translate="no"></p>
+    <p class="hint">The content matches this hash. If the sender page shows the same one, this is the same file.</p>
+    <button type="button" class="button" id="again">Scan another picture</button>
+  </section>
+
+  <details id="details">
+    <summary>Details</summary>
+    <dl id="figures"></dl>
+    <div class="offer">
+      <button type="button" class="button" id="report">Copy these details</button>
+      <p class="hint" id="report-note" role="status">They say how well the scan went, not what was received.</p>
+    </div>
+    <div class="offer" id="shots" hidden>
+      <button type="button" class="button save-shots">Save test pictures</button>
+      <p class="hint shots-note" role="status"></p>
+    </div>
+  </details>
+</main>
+<noscript><p>This page needs JavaScript to read the picture. Open it in Safari.</p></noscript>
+<script type="text/plain" id="reader-wasm">/*__READER_WASM__*/</script>
+<script>
+/*__APP_JS__*/
+</script>
+</body>
+</html>

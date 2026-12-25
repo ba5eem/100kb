@@ -1,0 +1,89 @@
+# Apple's QR reader (Vision: the reader the iPhone app scans with) is run on pictures of AGQR codes: sharp
+# codes as the sender draws them, whole transfers filmed by a simulated camera, and single frames at several
+# sizes and amounts of blur. This needs a Mac, so it runs on a macOS runner.
+#
+# macOS runners are free on a public repository and dear on a private one, where this workflow does nothing. It only
+# runs when the reader, the protocol or the picture tools change, and a newer push cancels an older run.
+# It reacts to `push`, not `pull_request`: a pull request's path filter looks at everything the pull request
+# has changed so far, so every later push would run it again.
+
+name: Vision
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"] # a pushed tag would run this whatever has changed
+    paths:
+      - "ios/AGQRKit/**"
+      - "tools/sim/camera.py"
+      - "tools/sim/render-frames.mjs"
+      - "tools/sim/vision-fixtures.mjs"
+      - "sender/src/core/**"
+      - "sender/src/qr.js"
+      - "package-lock.json"
+      - ".github/workflows/vision.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vision-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vision:
+    name: Apple's QR reader on AGQR codes
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+          node --version
+          python --version
+          mkdir -p "$RUNNER_TEMP/logs"
+
+      - name: Pictures for the Vision tests
+        run: |
+          npm ci --ignore-scripts
+          python -m pip install --quiet numpy opencv-python-headless
+          python -m pip install --quiet --only-binary :all: zxing-cpp || echo "no zxing-cpp wheel here: the report will not compare the two readers"
+          AGQR_PYTHON=python node tools/sim/vision-fixtures.mjs --out "$RUNNER_TEMP/vision"
+
+      - name: Swift tests, with Apple's QR reader on the pictures
+        env:
+          AGQR_VISION_REPORT: ${{ runner.temp }}/vision-report.md
+        run: |
+          set -o pipefail
+          AGQR_VISION_FIXTURES="$RUNNER_TEMP/vision" swift test --package-path ios/AGQRKit 2>&1 | tee "$RUNNER_TEMP/logs/swift-test.log"
+
+      - name: Vision report
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/vision-report.md" ]; then cat "$RUNNER_TEMP/vision-report.md" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Turn compiler and test errors into annotations
+        if: ${{ failure() }}
+        run: |
+          cd "$RUNNER_TEMP/logs"
+          { grep -hE '^/[^:]+:[0-9]+(:[0-9]+)?: error: ' ./*.log || true; } | sort -u | head -n 40 |
+            sed -E -e "s#^$GITHUB_WORKSPACE/##" \
+                   -e 's#^([^:]+):([0-9]+)(:[0-9]+)?: error: (.*)$#::error file=\1,line=\2::\4#'
+          { grep -hE '^(xcodebuild: )?error: ' ./*.log || true; } | sort -u | head -n 10 | sed -e 's#^#::error::#'
+
+      - name: Keep the logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: vision-logs
+          path: ${{ runner.temp }}/logs
+          retention-days: 7

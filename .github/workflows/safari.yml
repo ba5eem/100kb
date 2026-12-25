@@ -1,0 +1,81 @@
+# Both pages in Safari on an iPhone of the iOS Simulator. The scanner page receives a file from a stand-in for the
+# camera, from recordings like those an iPhone makes, and from the phone's recording of its own screen while that
+# showed the sender page. This needs a Mac, so it runs on macOS runners.
+#
+# They are free on a public repository and dear on a private one, where this workflow does nothing. It only runs
+# when a page or the check changes, and a newer push cancels an older run.
+# It reacts to `push`, not `pull_request`: a pull request's path filter looks at everything the pull request
+# has changed so far, so every later push would run it again.
+
+name: Safari
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"] # a pushed tag would run this whatever has changed
+    paths:
+      - "scanner/**"
+      - "sender/**"
+      - "tools/one-file-page.mjs"
+      - "tools/sim/film-to-mov.swift"
+      - "tools/sim/safari-check.mjs"
+      - "tools/sim/safari-probe.js"
+      - ".github/workflows/safari.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safari-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scanner:
+    name: Scanner page on iOS ${{ matrix.ios }}
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ios: "18", runner: macos-15 }
+          - { ios: "26", runner: macos-15, xcode: Xcode_26.3 } # machines with macos-26 are often not to be had
+          - { ios: "27", runner: xcode-27 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Choose the Xcode with this iOS
+        if: ${{ matrix.xcode }}
+        run: sudo xcode-select --switch "/Applications/${{ matrix.xcode }}.app"
+
+      - name: Film a transfer of the 100 KiB sample
+        run: |
+          npm ci --ignore-scripts
+          python -m pip install --quiet numpy opencv-python-headless
+          node tools/sim/render-frames.mjs --out "$RUNNER_TEMP/screens" --name sample-100KiB.bin --count 126
+          python tools/sim/camera.py "$RUNNER_TEMP/screens" --record "$RUNNER_TEMP/film" --sensor 1920x1080 --aim 25 \
+            --px-per-module 4.8 --fps 30 --late-ms 40 --frames 300 --no-read
+
+      - name: Make recordings of it like those of an iPhone
+        run: |
+          swiftc -O -o "$RUNNER_TEMP/film-to-mov" tools/sim/film-to-mov.swift
+          "$RUNNER_TEMP/film-to-mov" "$RUNNER_TEMP/film" "$RUNNER_TEMP/hevc.mov" hevc
+          "$RUNNER_TEMP/film-to-mov" "$RUNNER_TEMP/film" "$RUNNER_TEMP/h264.mov" h264
+
+      - name: The page receives files in Safari
+        run: |
+          node tools/sim/safari-check.mjs --ios ${{ matrix.ios }} --shot "$RUNNER_TEMP/screenshots" \
+            "$RUNNER_TEMP/hevc.mov" "$RUNNER_TEMP/h264.mov"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots-ios-${{ matrix.ios }}
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+          retention-days: 30

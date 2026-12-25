@@ -1,0 +1,170 @@
+# Xcode compiles the app for a phone and for the iOS Simulator, then the app itself receives two files in the
+# Simulator: a Lux picture and a moving code, filmed by simulated cameras, take the place of the lens, everything
+# behind it is the real app. After that a UI test taps its way through it, on a large iPhone and on the smallest, with
+# the Lux film and with pictures from the photo library. This needs a Mac, so it runs on a macOS runner.
+#
+# macOS runners are free on a public repository and dear on a private one, where this workflow does nothing. It only
+# runs when the app, its packages, its project or the films change, and a newer push cancels an older run.
+# It reacts to `push`, not `pull_request`: a pull request's path filter looks at everything the pull request
+# has changed so far, so every later push would run it again.
+
+name: iOS app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"] # a pushed tag would run this whatever has changed
+    paths:
+      - "ios/**"
+      - "still/Package.swift"
+      - "still/core/**"
+      - "still/swift/**"
+      - "tools/gen_xcodeproj.rb"
+      - "tools/sim/photo-library.py"
+      - "tools/sim/simulator-check.sh"
+      - "tools/sim/walk.sh"
+      - ".github/workflows/ios.yml"
+      # What draws and films the picture and the moving code:
+      - "still/js/**"
+      - "still/sender/src/png.js"
+      - "still/sender/src/test-file.js"
+      - "still/sim/camera.py"
+      - "still/sim/draw.mjs"
+      - "still/sim/requirements.txt"
+      - "still/sim/shoot.py"
+      - "sender/src/core/**"
+      - "sender/src/qr.js"
+      - "tools/sim/camera.py"
+      - "tools/sim/render-frames.mjs"
+      # Not part of the app, and checked on Linux:
+      - "!still/core/build-wasm.sh"
+      - "!still/core/lux.wasm"
+      - "!still/swift/LuxTests/**"
+      - "!ios/AGQRKit/Tests/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: The app builds and receives two files
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-15 # machines with macos-26 are often not to be had, and a job that waits longer than a quarter of an hour is dropped
+    timeout-minutes: 90
+    env:
+      CONTENT: a1a6877913a6d079a573252cc2e08ef282587c0a91c83f32f124024bf9ab3816 # the SHA-256 of the 100 KiB in the films
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Choose the Xcode that brings iOS 26
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          mkdir -p "$RUNNER_TEMP/logs"
+
+      - name: Build for a phone, without signing
+        run: |
+          set -o pipefail
+          xcodebuild build -project ios/AirGapQR.xcodeproj -scheme AirGapQR -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/build" CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$RUNNER_TEMP/logs/phone.log" | { grep -E "error:|warning:|^\*\* |^note: " || true; }
+          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/logs/phone.log"
+
+      - name: Package it for installing with your own Apple ID
+        run: |
+          APP="$RUNNER_TEMP/build/Build/Products/Release-iphoneos/AirGapQR.app"
+          for key in CFBundleDisplayName NSCameraUsageDescription CFBundleIdentifier MinimumOSVersion UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
+            value=$(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Info.plist") # on its own, so that a missing key stops the job
+            echo "$key: $value"
+          done
+          test -f "$APP/PrivacyInfo.xcprivacy"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry AirGapQR-unsigned.ipa Payload)
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: AirGapQR-unsigned-ipa
+          path: ${{ runner.temp }}/ipa/AirGapQR-unsigned.ipa
+          retention-days: 30
+
+      - name: Build for the Simulator, with the test that taps
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project ios/AirGapQR.xcodeproj -scheme AirGapQR -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/build" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            2>&1 | tee "$RUNNER_TEMP/logs/simulator.log" | { grep -E "error:|warning:|^\*\* |^note: " || true; }
+          grep -q "TEST BUILD SUCCEEDED" "$RUNNER_TEMP/logs/simulator.log"
+
+      - name: Film a Lux picture and a moving code, 100 KiB each
+        run: |
+          npm ci --ignore-scripts
+          python -m pip install --quiet -r still/sim/requirements.txt
+          node still/sim/draw.mjs --test-file "$RUNNER_TEMP/picture"
+          python still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/films/picture" \
+            --preset quad --shots 3 --frame 4032x3024 --jpeg 90
+          python still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/films/too-small" --scale 1.8 --frame 4032x3024
+          node tools/sim/render-frames.mjs --out "$RUNNER_TEMP/screens" --name sample-100KiB.bin --count 140
+          python tools/sim/camera.py "$RUNNER_TEMP/screens" --record "$RUNNER_TEMP/films/moving-code" --sensor 1920x1080 \
+            --fps 30 --late-ms 700 --limit-seconds 10 --no-read
+
+      - name: The app reads both in the Simulator
+        run: |
+          tools/sim/simulator-check.sh "$RUNNER_TEMP/build/Build/Products/Debug-iphonesimulator/AirGapQR.app" \
+            "$RUNNER_TEMP/screenshots" \
+            "$RUNNER_TEMP/films/picture" test-100KiB.bin "$CONTENT" \
+            "$RUNNER_TEMP/films/moving-code" sample-100KiB.bin "$CONTENT" \
+            "$RUNNER_TEMP/films/too-small"
+
+      - name: Make pictures for a photo library, photos of the Lux picture and a screenshot of one with a text of 128,000 characters
+        run: |
+          head -c 96000 "$RUNNER_TEMP/picture.bin" | base64 >"$RUNNER_TEMP/notes.txt"
+          node still/sim/draw.mjs "$RUNNER_TEMP/notes.txt" "$RUNNER_TEMP/notes"
+          python tools/sim/photo-library.py "$RUNNER_TEMP/notes.png" "$RUNNER_TEMP/films/picture" "$RUNNER_TEMP/library" \
+            "/System/Library/ColorSync/Profiles/Display P3.icc"
+
+      - name: A UI test taps its way through the app, on two simulated iPhones
+        timeout-minutes: 70 # less than the job has, because a job that runs out of time keeps neither screenshots nor logs
+        run: |
+          notes=$(shasum -a 256 "$RUNNER_TEMP/notes.txt" | cut -d ' ' -f 1)
+          tools/sim/walk.sh "$RUNNER_TEMP/build" "$RUNNER_TEMP/screenshots" \
+            "$RUNNER_TEMP/films/picture" "test-100KiB.bin $CONTENT" "$RUNNER_TEMP/library" "notes.txt $notes"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Turn compiler errors into annotations
+        if: ${{ failure() }}
+        run: |
+          cd "$RUNNER_TEMP/logs"
+          { grep -hE '^/[^:]+:[0-9]+(:[0-9]+)?: error: ' ./*.log || true; } | sort -u | head -n 40 |
+            sed -E -e "s#^$GITHUB_WORKSPACE/##" \
+                   -e 's#^([^:]+):([0-9]+)(:[0-9]+)?: error: (.*)$#::error file=\1,line=\2::\4#'
+          { grep -hE '^(xcodebuild: )?error: ' ./*.log || true; } | sort -u | head -n 10 | sed -e 's#^#::error::#'
+
+      - name: Keep the logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-logs
+          path: |
+            ${{ runner.temp }}/logs
+            ${{ runner.temp }}/build/Logs/Test
+          retention-days: 7

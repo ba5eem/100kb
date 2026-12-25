@@ -1,0 +1,11 @@
+node_modules/
+.build/
+*.xcuserstate
+xcuserdata/
+DerivedData/
+.DS_Store
+.swiftpm/
+__pycache__/
+*.pyc
+.venv/
+tools/sim/out/

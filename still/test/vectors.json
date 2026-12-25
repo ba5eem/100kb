@@ -1,0 +1,38 @@
+[
+  {
+    "class": 0,
+    "bytes": 102600,
+    "payload": "20e94fa3f98b6c6f7e7382b25cdcc2ca6593c3a052a5eb826c0c1a64cfd3c02a",
+    "picture": "bc2f67c177f73e91f4cdaa0b5dedd63f46b12327573222cc70ed86177b7643ca"
+  },
+  {
+    "class": 1,
+    "bytes": 85500,
+    "payload": "303e64f23a3cec7915ccc3bb2ee43aa3eaa8c14a300ed6e6cc50973a408b0f8a",
+    "picture": "35e801a278fd0a3d0412a78ff0227c629b4503bee413ebd02482e3d752e92101"
+  },
+  {
+    "class": 2,
+    "bytes": 68400,
+    "payload": "4be6b8c3330da07839a484150bce1d9ee7954457bc24bbc25b1638ed11cbf93c",
+    "picture": "b6d9bc5436d2a0978040d2d8e34d1020d0a239a16f42e4ce7fd65a45b40685b4"
+  },
+  {
+    "class": 3,
+    "bytes": 51300,
+    "payload": "e4882643c302685c61dacc9fafa02f8a2bb8d5706e2516e20c894f69e20e1a02",
+    "picture": "96cbdb8ee5aa5834105d4d8cf4accb4297d169d6f2a3f2d6bb8fa3b7092ca062"
+  },
+  {
+    "class": 4,
+    "bytes": 34200,
+    "payload": "02af0bbf3eb6d2ceb90ce513a84754358aa9f3129e8d5bbb1290ad9ddfeceec3",
+    "picture": "949b5a13f80091c3d7ed2cac8c93350ce5dcaf98ce6ceb879cbd319ead28741b"
+  },
+  {
+    "class": 5,
+    "bytes": 17100,
+    "payload": "82d5791403a8fdf4ca2d8e4707f6cd4934d4eef0bd362aed8fe4b1bac4e2a4c2",
+    "picture": "6c8c76ca23b52440fc3095dbdda248a393e3291c9c35f859190445d51a58a012"
+  }
+]

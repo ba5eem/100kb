@@ -1,0 +1,157 @@
+# Everything that can be checked without Apple hardware: the pages and the format of the still picture, those of the
+# animated code, and whole transfers of both through simulated phone cameras. Linux runners only, and only while the
+# repository is public, where they are free.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Formats, pages and Swift cores
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: JavaScript tests
+        run: npm test
+
+      - name: What is generated and committed is what the sources produce
+        run: |
+          node still/graphs/build-tables.mjs --check
+          still/core/build-wasm.sh --check
+          node still/sender/build.mjs --check
+          node still/scanner/build.mjs --check
+          node sender/build.mjs --check
+          node scanner/build.mjs --check
+          node tools/gen-vectors.mjs --check
+
+      - name: Photos of the tests go through a build of the reader that stops when an index leaves its table
+        run: node still/test/native/check.mjs
+
+      - name: Swift tests
+        run: |
+          swift --version
+          swift test --package-path still
+          swift test --package-path ios/AGQRKit
+
+      - name: The committed Xcode project is what the generator writes
+        if: ${{ hashFiles('tools/gen_xcodeproj.rb') != '' }}
+        run: |
+          gem install --user-install --no-document xcodeproj -v 1.28.1
+          ruby tools/gen_xcodeproj.rb --check
+
+  still-picture:
+    name: Still picture, from page to page
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Browser and camera simulator
+        run: |
+          npm ci
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -r still/sim/requirements.txt
+
+      - name: The sender page shows the picture pixel by pixel, whatever the window and the screen
+        run: node still/sender/test/check-page.mjs
+
+      - name: The scanner page with a pretended phone, with photos, and with a simulated camera
+        run: |
+          export AGQR_PYTHON="$RUNNER_TEMP/venv/bin/python"
+          for check in page advice trouble photos camera; do
+            echo "== check-$check"
+            node "still/scanner/test/check-$check.mjs"
+          done
+
+      - name: Photos with as little colour as real iPhones left in those of other codes, of a flickering screen, of a lamp's reflection, overexposed, and at an angle
+        run: |
+          python="$RUNNER_TEMP/venv/bin/python"
+          node still/sim/draw.mjs --test-file "$RUNNER_TEMP/picture"
+          for film in "film 3" "album 4" "bands 2" "lamp 3" "bright 5" "angle 3"; do # a preset, and how many photos it may take
+            read -r preset shots <<< "$film"
+            "$python" still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/$preset" --preset "$preset" --shots "$shots"
+            node still/sim/read-shots.mjs "$RUNNER_TEMP/$preset" "$RUNNER_TEMP/picture.bin"
+          done
+
+      - name: The tool for scans that do not get there measures the photos of the first preset, and reads them
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/venv/bin/python" still/sim/measure.py "$RUNNER_TEMP/film" "$RUNNER_TEMP/picture.bin" | tee "$RUNNER_TEMP/measure.log"
+          grep -q ", read" "$RUNNER_TEMP/measure.log" # by itself the tool ends well whatever it has measured
+
+      - name: Photos far out of focus, in which every point of the screen is a disc two pixels of the picture wide
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/blurred" --preset quad --defocus 4.5 --shots 2
+          node still/sim/read-shots.mjs "$RUNNER_TEMP/blurred" "$RUNNER_TEMP/picture.bin"
+
+      - name: The reader of the app reads simulated photos too, two as large as its camera delivers them and those of the first preset
+        run: |
+          set -o pipefail
+          swift --version
+          "$RUNNER_TEMP/venv/bin/python" still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/phone" --preset quad --shots 2 --frame 4032x3024
+          for photos in phone film; do
+            LUX_SHOTS="$RUNNER_TEMP/$photos" LUX_PAYLOAD="$RUNNER_TEMP/picture.bin" swift test --package-path still --filter testRecordedFrames 2>&1 |
+              tee "$RUNNER_TEMP/recorded-$photos.log"
+            # A test that is skipped, or a filter that finds none, also ends well: only this line says that the photos have been read.
+            grep -q "Executed 1 test, with 0 failures" "$RUNNER_TEMP/recorded-$photos.log"
+          done
+
+  end-to-end:
+    name: Animated code, from page to scanner
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Browser, QR reader and camera simulator
+        run: |
+          npm ci
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -r tools/sim/requirements.txt
+
+      - name: The sender page draws exactly the expected codes, never wider than 380 px
+        run: node tools/sim/check-sender.mjs --lenient-timing
+
+      - name: Whole transfers, filmed by a simulated camera, to the core of the iPhone app
+        run: AGQR_PYTHON="$RUNNER_TEMP/venv/bin/python" node tools/sim/e2e.mjs
+
+      - name: Whole transfers, filmed by a simulated camera, to the scanner page
+        run: AGQR_PYTHON="$RUNNER_TEMP/venv/bin/python" node tools/sim/check-scanner.mjs

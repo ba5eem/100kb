@@ -1,0 +1,77 @@
+# The pages of the still picture in Safari on an iPhone of the iOS Simulator: the phone opens the sender page and takes a screenshot of
+# itself, and the scanner page gets the 100 KiB out of it; then out of simulated photos, and out of a stand-in for the camera. This needs
+# a Mac, so it runs on macOS runners.
+#
+# They are free on a public repository and dear on a private one, where this workflow does nothing. It only runs when one of the built
+# pages or the check changes, and a newer push cancels an older run.
+# It reacts to `push`, not `pull_request`: a pull request's path filter looks at everything the pull request has changed so far, so
+# every later push would run it again.
+
+name: Safari, still picture
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"] # a pushed tag would run this whatever has changed
+    paths:
+      - "still/*/dist/**"
+      - "still/sim/safari-check.mjs"
+      - "still/sim/safari-probe.js"
+      - ".github/workflows/still-safari.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: still-safari-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pages:
+    name: Lux pages on iOS ${{ matrix.name }}
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      # There is often only one Mac to be had, or none for a while, and a job that waits longer than a quarter of an hour is dropped. So the
+      # jobs run one after the other, and two versions of iOS share a Mac. Those with macos-26 are even harder to get.
+      max-parallel: 1
+      matrix:
+        include:
+          - { name: 18 and 26, versions: 18 26, runner: macos-15, xcode: Xcode_26.3 }
+          - { name: "27", versions: "27", runner: xcode-27 } # an image of GitHub's own; the run with this job counted no billable time
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Choose the Xcode that brings these versions
+        if: ${{ matrix.xcode }}
+        run: sudo xcode-select --switch "/Applications/${{ matrix.xcode }}.app"
+
+      - name: Photograph the picture of the test file with the simulated camera
+        run: |
+          npm ci --ignore-scripts
+          python -m pip install --quiet -r still/sim/requirements.txt
+          node still/sim/draw.mjs --test-file "$RUNNER_TEMP/picture"
+          python still/sim/shoot.py "$RUNNER_TEMP/picture.png" "$RUNNER_TEMP/photos" --preset quad --shots 4 --frame 4032x3024 --jpeg 90
+
+      - name: The pages work in Safari
+        timeout-minutes: 80 # less than the job has, because a job that runs out of time keeps no screenshots
+        run: |
+          failed=""
+          for ios in ${{ matrix.versions }}; do
+            node still/sim/safari-check.mjs --ios "$ios" --shots "$RUNNER_TEMP/screenshots/ios-$ios" "$RUNNER_TEMP"/photos/*.jpg || failed="$failed $ios"
+          done
+          if [ -n "$failed" ]; then echo "::error::The check has failed with iOS$failed. The log says why"; exit 1; fi
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: still-screenshots-${{ matrix.runner }}
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+          retention-days: 30

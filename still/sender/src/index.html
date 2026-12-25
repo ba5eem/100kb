@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lux sender</title>
+<meta name="description" content="Shows a file as one still picture, at most 380 pixels wide, that the Lux scanner on an iPhone reads back, without any network.">
+<meta name="claude:search" content="Lux sender turns a file of up to 100 KB into one still picture of 380 by 380 pixels, for the Lux scanner on an iPhone to read with its camera, without any network. Choose a file, drop one on the page, or type some text; test files are ready to try. The picture looks like fine coloured noise with a black and white mark in each corner, on a white page. Other names: air-gapped file transfer, a QR code that holds 100 KB.">
+<meta name="theme-color" content="#ffffff">
+<meta name="format-detection" content="telephone=no">
+<!-- Tools that turn pages dark would change the colours of the picture, or of what surrounds it. -->
+<meta name="color-scheme" content="only light">
+<meta name="darkreader-lock">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath fill='%23fff' d='M0 0h18v18H0z'/%3E%3Cpath d='M2 2h14v14H2zM4 4v10h10V4zM6 6h6v6H6z' fill-rule='evenodd'/%3E%3C/svg%3E">
+<!-- Single file, no network: every script, style and font below is inline so the page works on an air-gapped machine. -->
+<!--__NOTICES__-->
+<style>
+/*__APP_CSS__*/
+</style>
+</head>
+<body>
+<main>
+
+  <section class="field" id="field" aria-labelledby="title">
+    <header class="masthead" id="masthead">
+      <div class="headline">
+        <h1 id="title">Lux sender</h1>
+        <button type="button" class="link" id="pick">Choose a file</button>
+      </div>
+      <p class="lede">Your file becomes one still picture that the Lux scanner on an iPhone reads back, without any network.</p>
+    </header>
+
+    <div class="stage" id="stage"></div>
+
+    <div class="caption">
+      <div role="status">
+        <p class="name"><b id="name" dir="auto">Drawing the picture</b> <span id="size"></span></p>
+        <p class="demand" id="demand">If none appears here, open this page in a newer browser, with JavaScript turned on.</p>
+        <p class="note" id="note" hidden></p>
+      </div>
+      <div class="actions">
+        <button type="button" class="button primary" id="only">Picture only <small>A tap <span class="by-mouse">or Esc </span>brings the page back</small></button>
+        <a class="link" href="#scan" id="more">How to scan it</a>
+      </div>
+    </div>
+    <button type="button" class="visually-hidden" id="back" hidden>Bring the page back</button>
+  </section>
+
+  <div class="panel">
+    <section class="group" aria-labelledby="choose-title">
+      <h2 class="tag" id="choose-title">Your file</h2>
+      <div class="choices">
+        <input type="file" id="file" class="visually-hidden">
+        <label class="button" for="file">Choose a file</label>
+        <button type="button" class="button" id="text-toggle" aria-expanded="false" aria-controls="text-box">Type or paste text</button>
+        <button type="button" class="button" id="test-file">Test file, 100 KB</button>
+        <button type="button" class="button" id="easy-file">Test file, 32 KB</button>
+      </div>
+      <div class="text-box" id="text-box" hidden>
+        <label for="text">Text for the picture</label>
+        <textarea id="text" rows="5" spellcheck="false"></textarea>
+        <button type="button" class="button primary" id="text-show">Show this text</button>
+      </div>
+      <p class="busy" id="busy" role="status"></p>
+      <p class="error" id="error" role="alert"></p>
+      <p class="hint"><span class="by-mouse">Or drop a file anywhere on this page. </span>At most 102,400 bytes fit, after compression. The less there is, the sturdier the picture; up to 16,900 bytes, it is the easiest to read. Nothing leaves this page.</p>
+    </section>
+
+    <section class="group" id="scan" aria-labelledby="scan-title">
+      <h2 class="tag" id="scan-title" tabindex="-1">How to scan it</h2>
+      <ol class="steps">
+        <li>Set this screen to full brightness. Lay a phone or a tablet flat on the table.</li>
+        <li>Turn night mode off: Night Shift, Night Light, f.lux. It takes the blue out of the picture.</li>
+        <li>Set the browser zoom to 100&nbsp;%.</li>
+        <li>Wipe the lens of the iPhone, and open the Lux scanner on it.</li>
+        <li>Hold it straight over the picture, about 30&nbsp;cm (12&nbsp;inches) away. Come closer slowly, until the picture nearly fills the square or stops getting sharper.</li>
+        <li>Hold still until the signal is complete.</li>
+      </ol>
+      <p><b>Only one phone?</b> Take a screenshot of the picture and choose it in the scanner. If the screenshot fills the screen, tap the tick at the top and choose Save to Photos first.</p>
+      <p><b>The signal does not get there?</b> Go through these, one after the other:</p>
+      <ul class="steps">
+        <li>Turn this screen until no lamp or window shows in it.</li>
+        <li id="on-mac" hidden>Open System Settings, Displays, and go one step towards Larger Text: at some sizes, a Mac blurs the picture.</li>
+        <li id="on-samsung" hidden>On a Samsung phone, open Settings, Display, Screen resolution, and choose the highest: at the others, some of them blur the picture. Then reload this page.</li>
+        <li id="on-television" hidden>If this is a television, choose its picture mode for a PC or for games. The others blur colours.</li>
+        <li>Show less. The test file of 32&nbsp;KB needs a third of the signal, and a short text needs a sixth.</li>
+      </ul>
+    </section>
+
+    <section class="group" aria-labelledby="hash-title">
+      <h2 class="tag" id="hash-title">SHA-256</h2>
+      <p class="hash" id="hash" translate="no"></p>
+      <p class="hint">The scanner shows the same one when the file has arrived intact.</p>
+    </section>
+
+    <section class="group" aria-labelledby="save-title">
+      <h2 class="tag" id="save-title">As a file</h2>
+      <div><button type="button" class="button" id="save">Save picture</button></div>
+      <p class="hint">On another screen, show it at 100&nbsp;% of its size. Other sizes can blur it.</p>
+      <p class="hint" id="save-note" role="status"></p>
+    </section>
+
+    <details class="group">
+      <summary>Details</summary>
+      <dl class="figures" id="figures"></dl>
+    </details>
+  </div>
+
+</main>
+<div class="ruler" id="ruler" aria-hidden="true"></div>
+<script>
+/*__APP_JS__*/
+</script>
+</body>
+</html>
