@@ -4,14 +4,14 @@
 import workerSource from 'worker-source';
 import { copyText, inClaude, isHomeScreenApp, saveFile, waysToSave } from '../../../scanner/src/save.js';
 import { screenKeeper } from '../../../sender/src/awake.js';
-import { Advisor, LIMITS } from './advice.js';
+import { Advisor, BEHIND, LIMITS } from './advice.js';
 import { Album, testPictures } from './album.js';
 import { Camera, listCameras } from './camera.js';
 import { median, rowsOf, textOf, trace } from './details.js';
 import { FramePump, newNumber } from './frames.js';
 import { outlineOf } from './geometry.js';
 import { PhotoReader } from './photo.js';
-import { cameraProblem, contentProblem, fileProblem, photoProblem, readerProblem } from './problems.js';
+import { cameraProblem, contentProblem, fileProblem, isClear, photoProblem, readerProblem } from './problems.js';
 import { RemoteReader } from './remote.js';
 import { Slip } from './slip.js';
 
@@ -31,7 +31,7 @@ const STUCK_AFTER = 12;
 const READER_GONE_AFTER = 60;
 /** A try for the content that takes longer than so many seconds is worth a word. */
 const LONG_TRY = 3;
-/** The reader starts over after a failure. After so many in a row it has no use. */
+/** The reader starts over after a failure. After so many in a row, at photos or in tries for the content, it has no use. */
 const MOST_FAILURES = 3;
 /** A browser asks before it opens the camera. An answer that comes faster than this is its own. */
 const AT_ONCE_MS = 150;
@@ -69,7 +69,7 @@ const state = {
   pump: null,
   zoom: 2, // what the person has chosen
   since: 0, // when scanning began
-  firstPhoto: 0, // the photos of this scan have higher numbers
+  firstPhoto: 0, // the photos of this scan, or the ones that were chosen, have higher numbers
   isRevived: false, // the camera has been started anew because the video stood still
   advisor: null,
 
@@ -87,10 +87,11 @@ const state = {
 
   photo: { index: 0, count: 0 }, // which one of the chosen photos is being read
   askedAt: 0, // when the reader was last asked about one of them; 0: it owes no answer
+  askedId: 0, // the number that it was asked with
   tryingSince: 0, // when the reader said first that it is trying for the content and has a chance; 0: it is not
 };
 
-const reader = { remote: null, isBroken: false, failures: 0 };
+const reader = { remote: null, isBroken: false, failures: 0, failedTries: 0 };
 const album = new Album();
 
 const newStats = () => ({
@@ -152,14 +153,23 @@ function startOver() {
 }
 
 function onAnswer(answer) {
-  // After a sign of life there is still an answer to come.
-  state.askedAt = answer.type === 'working' && state.askedAt ? performance.now() : 0;
+  if (state.askedAt) {
+    // Only the answer that is owed ends the wait for it. Until then the reader may be at work on something from before the last stop: a
+    // sign of life, on whatever it is, starts the wait anew, and so does an answer that says that one more is to come.
+    if (answer.type === 'working' || (answer.id === state.askedId && answer.isSolving)) state.askedAt = performance.now();
+    else if (answer.id === state.askedId) state.askedAt = 0;
+  }
   if (answer.type === 'added') onAdded(answer);
   else if (answer.type === 'working') onWorking(answer);
   else if (answer.type === 'solved') onSolved(answer);
   else if (answer.type === 'measured') stats.measured = answer.report;
   if (answer.error) onReaderFailure(answer);
   else if (answer.type !== 'measured') reader.failures = 0;
+  // Before every try a photo is added without an error, so tries that fail are never in a row for the count above. They have their own.
+  if (answer.type === 'solved') {
+    reader.failedTries = answer.error ? reader.failedTries + 1 : 0;
+    if (reader.failedTries >= MOST_FAILURES) readerIsGone(answer.error);
+  }
   render();
 }
 
@@ -187,6 +197,12 @@ function onAdded(answer) {
   keepLast(stats.trace, trace(answer));
   keepLast(stats.addMs, answer.ms);
   stats.photos[outcome]++;
+  if (state.phase === 'scanning' && id < state.firstPhoto) {
+    // It is from before the camera was started, a frame of the scan before or a chosen photo: it says how far the reading is, and
+    // nothing about what is in view now.
+    if (outcome === 'added') state.progress = { count, signal, sinceRise };
+    return;
+  }
   if (outcome === 'nothing') {
     // Whoever comes closer leaves the part of the finder where the picture was before. The next photo shows all of it.
     if (!(photo && photo.isPart)) state.missingSince = state.missingSince || performance.now() - answer.ms;
@@ -232,7 +248,7 @@ function onSolved(answer) {
   Object.assign(stats, { bits, need });
   state.progress = { count, signal, sinceRise };
   if (isDone) finish(file, count);
-  else if (failure) contentFailed(failure);
+  else if (failure) contentFailed(failure, id);
 }
 
 // ---------- scanning ----------
@@ -243,6 +259,7 @@ function begin(phase) {
   if (state.isOver) startOver();
   phone.error = '';
   state.phase = phase;
+  state.firstPhoto = newNumber();
   render();
   focusTitle();
   return state.attempt;
@@ -285,7 +302,6 @@ function scan() {
   state.pump.start();
   state.pump.holdUntil(state.camera.isSet);
   state.phase = 'scanning';
-  state.firstPhoto = newNumber();
   state.advisor = new Advisor();
   state.since = state.missingSince = performance.now();
   state.last = null; // what it was like before says nothing about what is in view now
@@ -307,20 +323,24 @@ function changeZoom(factor) {
 
 /** Reads photos from the library, one after the other, until the content is out. */
 async function readPhotos(files) {
+  state.photo = { index: 0, count: files.length };
   const attempt = begin('photos');
   keepAwake();
   if (!(await readerIsReady(attempt))) return;
   const isOver = () => attempt !== state.attempt;
   const ask = (message) => {
     state.askedAt = performance.now();
+    state.askedId = message.id;
     reader.remote.send(message);
   };
+  let hasFailed = false; // the reader, at one of these photos: then it has forgotten all of them
   const search = async (picture) => {
     const id = newNumber();
     const answer = reader.remote.answer('found', id);
     ask({ type: 'search', id, picture });
-    const { marks } = await answer;
+    const { marks, error } = await answer;
     if (isOver()) throw new Error('stopped');
+    if (error) hasFailed = true;
     return marks;
   };
 
@@ -346,11 +366,9 @@ async function readPhotos(files) {
     const answer = await answers[0];
     if (isOver()) return null;
     if (answer.marks) showFound(outlineOf(answer.marks).map(({ x, y }) => inPhoto({ x: area.x + x / scale, y: area.y + y / scale }, size)));
-    if (answer.isSolving) {
-      state.askedAt = performance.now();
-      await answers[1];
-      if (isOver()) return null;
-    }
+    const { error } = answer.isSolving ? await answers[1] : answer;
+    if (isOver()) return null;
+    if (error) hasFailed = true;
     // how large the picture is in the photo itself, which may have been made smaller for the reader
     return { ...answer, kind, scale: answer.scale / scale };
   };
@@ -377,15 +395,21 @@ async function readPhotos(files) {
       phone.error = `photo: ${error.message}`;
     }
   }
+  let tried = null; // what the try with all patience answered
   if (isWorthIt) {
     const id = newNumber();
     const answer = reader.remote.answer('solved', id);
     ask({ type: 'solve', id });
-    await answer;
+    tried = await answer;
     if (isOver()) return;
+    if (tried.error) hasFailed = true;
+  }
+  if (isClear(tried)) {
+    startOver(); // nothing of it is worth keeping: more photos of this picture would end the same way
+    phone.error = `picture: clear, and no file (${tried.bits.toFixed(2)} of ${tried.most} bits)`;
   }
   const count = state.progress ? state.progress.count : 0;
-  stopAndSay(opened ? photoProblem(last, { kind, photos: files.length, count, hasCamera: !inApp }) : fileProblem(problem));
+  stopAndSay(opened ? photoProblem(last, { kind, photos: files.length, count, hasCamera: !inApp, hasFailed, tried }) : fileProblem(problem));
 }
 
 /** Where a point of a photo is in the finder, which shows all of it. */
@@ -443,14 +467,17 @@ function finish(file, photos) {
   slip.focus();
 }
 
-/** Something came out, but it is not what the sender put in. The reader has started over by itself. */
-function contentFailed(code) {
+/** Something came out of the photos up to this one, but it is not what the sender put in. The reader has started over by itself. */
+function contentFailed(code, id) {
   phone.error = `content: ${code}`;
   state.progress = null;
   const isTwice = state.failure === code;
   state.failure = code;
   state.failedAt = performance.now();
-  if (isTwice || state.phase !== 'scanning') stopAndSay(contentProblem(code));
+  // From a try that was under way at the last stop: it says nothing about what has begun since, and that has its turn next.
+  if (state.phase !== 'idle' && id < state.firstPhoto) return;
+  // The camera goes on by itself, once.
+  if (isTwice || state.phase !== 'scanning') stopAndSay(contentProblem(code, state.phase === 'photos'));
 }
 
 function scanAnother() {
@@ -491,6 +518,7 @@ function currentAdvice() {
   if (state.phase === 'opening') return { title: 'Starting the camera', detail: 'If the phone asks, allow it.' };
   if (state.phase === 'photos') {
     const { index, count } = state.photo;
+    if (reader.remote.isBehind(state.firstPhoto)) return { title: BEHIND.title, detail: `${BEHIND.detail} ${count > 1 ? 'The ones you chose come' : 'The one you chose comes'} next.` };
     const detail = isTryingLong() ? 'It is not quite sharp, so this takes longer: up to a minute.' : 'This takes a few seconds.';
     return { title: count > 1 ? `Reading photo ${index + 1} of ${count}` : 'Reading the photo', detail };
   }
@@ -556,7 +584,8 @@ function render() {
     els.progress.setAttribute('aria-valuenow', String(percent));
     els.progress.setAttribute('aria-valuetext', `${percent} %, ${count}`);
   }
-  els.forget.hidden = isWorking;
+  // Without its reader the page can begin nothing: starting over would only take away the words that say what helps.
+  els.forget.hidden = isWorking || reader.isBroken;
 
   if (phase === 'scanning') {
     const { count, sinceRise } = progress || { count: 0, sinceRise: 0 };
@@ -706,7 +735,8 @@ els.camera.addEventListener('click', () => {
 els.photos.addEventListener('change', () => {
   const files = Array.from(els.photos.files);
   els.photos.value = ''; // so that choosing the same one again counts as a change
-  if (files.length) readPhotos(files);
+  // While the library was open, a try from before can have brought the file, or the reader can have been given up. That stays on the page.
+  if (files.length && state.phase !== 'done' && !reader.isBroken) readPhotos(files);
 });
 els.zoom.addEventListener('click', ({ target }) => {
   if (target.value) changeZoom(Number(target.value));

@@ -3,7 +3,8 @@
 //   - screenshots of the sender page as phones and desktops make them, up to the largest screens;
 //   - the picture at 1, 2 and 3 pixels for each of its pixels, anywhere in the screenshot, and at a size in between;
 //   - files that are no photos or did not arrive whole, screenshots without the picture, with one that is too small or not sharp, or
-//     with another one, and the right one among them.
+//     with another one, and the right one among them;
+//   - a picture that is clear in every pixel, and that this page cannot read all the same.
 //
 //   node still/scanner/test/check-photos.mjs [--only NAME[,NAME…]] [--shot DIR] [--work DIR]
 //
@@ -13,7 +14,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { testBytes } from '../../test/pictures.mjs';
+import { SIDE, drawPicture } from '../../js/lux.js';
+import { testBytes, testPayload } from '../../test/pictures.mjs';
 import { finished, run, work } from './browser.mjs';
 import { pictureOf } from './phone.mjs';
 
@@ -22,7 +24,18 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const NOTE = Buffer.from('Grüße – ключ, 鍵, 🔑.\nThis is what was in the picture.\n');
 const FULL = Buffer.from(testBytes(102400, 7));
 
-const pictures = { note: pictureOf(NOTE, 'note ключ.txt', 'text/plain'), full: pictureOf(FULL, 'full.bin') };
+/**
+ * A picture as the sender of another version of the format makes it: the same marks and reference colours, every pixel clear, and no
+ * code word of this reader. Here the left half of one full picture stands beside the right half of another.
+ */
+function foreignPicture() {
+  const picture = drawPicture(0, testPayload(0));
+  const other = drawPicture(0, testPayload(0).reverse());
+  for (let y = 0; y < SIDE; y++) picture.set(other.subarray(4 * (y * SIDE + SIDE / 2), 4 * (y + 1) * SIDE), 4 * (y * SIDE + SIDE / 2));
+  return Buffer.from(picture).toString('base64');
+}
+
+const pictures = { note: pictureOf(NOTE, 'note ключ.txt', 'text/plain'), full: pictureOf(FULL, 'full.bin'), foreign: foreignPicture() };
 
 /**
  * Screenshots of a page that shows a picture. `size`: pixels of the screenshot for each pixel of the picture; `at`: where its corner
@@ -195,6 +208,22 @@ await run('files', {
     check((await frame.textContent('#copy')) === 'Copied', 'nothing says that the text was copied');
     await frame.click('#again');
     check(await frame.isVisible('#camera'), 'a copied text needs no second tap');
+  },
+});
+
+await run('foreign', {
+  async steps({ choose, check, title, detail, report, settled, receives, frame }) {
+    // Sharpness is not what it lacks, and another screenshot of it would end the same way: the page says so, and keeps nothing of it.
+    await choose(await screenshot('foreign', { picture: 'foreign', width: 1366, height: 768, size: 1, at: [493, 194] }));
+    await settled(60);
+    check((await title()) === 'This picture cannot be read by this page', `the page says "${await title()}"`);
+    check(/^The picture is clear.*Make it again with the Lux sender that belongs to this page\.$/.test(await detail()), `it goes on with "${await detail()}"`);
+    check(!(await frame.isVisible('#signal')), 'something of that picture is kept');
+    check(await frame.isVisible('#photos-label'), 'there is no way to choose another one');
+    const { error } = await report();
+    check(/^picture: clear, and no file \(9\.00 of 9 bits\)$/.test(error), `the details say "${error}"`);
+    await choose(await screenshot('ours', { picture: 'full', width: 1366, height: 768, size: 1, at: [493, 194] }));
+    await receives(FULL, 'full.bin');
   },
 });
 

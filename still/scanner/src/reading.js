@@ -91,7 +91,8 @@ export class Reading {
    * @param {boolean} isPatient  no other photo follows by itself, so it goes on for as long as it gets anywhere at all
    * @param {((progress: object) => void) | null} onProgress  A blurred photo takes many seconds. This is called again and again in that
    *        time, with how far it has come
-   * @returns {{isDone: boolean, bits: number, need: number, file?: object, failure?: string}}  and the progress
+   * @returns {{isDone: boolean, bits: number, need: number, most: number, file?: object, failure?: string}}  and the progress. bits, need:
+   *          see StillReader.info. most: the bits per module that a picture of this class shows
    */
   solve(isPatient = false, onProgress = null) {
     const isDone = this.reader.solve(isPatient ? 4 : 3, (turn) => {
@@ -99,17 +100,19 @@ export class Reading {
       if (onProgress) onProgress({ turn, ...this.progress });
     });
     const { bits, need } = this.#noteSignal();
-    if (!isDone) return { isDone, bits, need, ...this.progress };
+    const { bits: perColour = 0 } = CLASSES[this.reader.info.classIndex] || {};
+    const most = 3 * perColour; // red, green and blue
+    if (!isDone) return { isDone, bits, need, most, ...this.progress };
     try {
       const { safeName, mime, content, sha256, compressed } = unpackPayload(this.reader.payload(), inflateRaw);
       const hash = toHex(sha256);
       const nameless = `-${hash.slice(0, 8)}.bin`; // the envelope is the one of the animated code, and calls a file without a name after it
       const name = safeName === `agqr${nameless}` ? `lux${nameless}` : safeName;
       const file = { name, type: mime, bytes: content.buffer, sha256: hash, compressed, text: textOf(content) };
-      return { isDone, bits, need, file, ...this.progress };
+      return { isDone, bits, need, most, file, ...this.progress };
     } catch (error) {
       this.startOver();
-      return { isDone: false, bits, need, failure: error.code || String(error), ...this.progress };
+      return { isDone: false, bits, need, most, failure: error.code || String(error), ...this.progress };
     }
   }
 

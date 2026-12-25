@@ -152,6 +152,15 @@ test('the content is not tried for as long as the phone is still on its way to t
   assert.deepEqual(after(...Array(LIMITS.tryAnyway).fill({ scale: 2.5 })), [true, true], 'the person cannot get closer');
 });
 
+test('a try says how much a picture of its class can carry at the most', () => {
+  for (const [index, most] of [9, 9, 6, 6, 3, 3].entries()) {
+    const reading = new Reading(fake([['add', ADDED, { count: 1, classIndex: index }], ['solve', false, { bits: most - 0.002 }]]));
+    reading.add(picture);
+    const answer = reading.solve(true);
+    assert.deepEqual([answer.bits, answer.most], [most - 0.002, most], `class ${index}`);
+  }
+});
+
 test('another picture starts with no signal', () => {
   const reading = new Reading(fake([['add', ADDED, { count: 5 }], ['solve', false, { bits: 5 }], ['add', ADDED, { count: 1 }]]));
   reading.add(picture);

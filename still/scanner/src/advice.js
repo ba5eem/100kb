@@ -67,6 +67,9 @@ export function distance(nearest) {
   return `${cm} cm (${Math.round(cm / CM_PER_INCH)} inches)`;
 }
 
+/** A try for the content cannot be broken off. One that was under way at the last stop is finished first, and nothing new is read until then. */
+export const BEHIND = { title: 'Still reading the photos from before', detail: 'That takes up to a minute.' };
+
 /** Whether the light of a picture, see lightOf() in light.js, says that the other screen is in night mode. */
 export const isNightLight = ({ red, blue }) => red > 0.01 && blue / red < LIMITS.blueLight;
 
@@ -167,8 +170,7 @@ export class Advisor {
       };
     }
     if (isStarting) return { kind: 'starting', title: 'Starting the camera' };
-    // A try for the content cannot be broken off. One that was under way at the last stop is finished first, and nothing new is read until then.
-    if (isBehind) return { kind: 'behind', title: 'Still reading the photos from before', detail: 'That takes up to a minute. Keep the camera on the picture.' };
+    if (isBehind) return { kind: 'behind', title: BEHIND.title, detail: `${BEHIND.detail} Keep the camera on the picture.` };
     if (hasFailed) return { kind: 'failed', title: 'Once more, hold still', detail: 'What came out did not pass the check. Reading starts over by itself.' };
 
     if (!scale || missingFor > LIMITS.lostAfter) {

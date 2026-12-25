@@ -50,14 +50,19 @@ export function fileProblem(code) {
   return { title: 'That photo cannot be opened', detail: 'Choose a photo or a screenshot from the library.' };
 }
 
-/** Why what came out of the picture is not a file, by the code of the EnvelopeError. */
-export function contentProblem(code) {
+/**
+ * Why what came out of the picture is not a file, by the code of the EnvelopeError.
+ * @param {boolean} isChosen  it was read from photos that the person chose, not with the camera
+ */
+export function contentProblem(code, isChosen = false) {
   if (code === 'version') return { title: 'This page is too old for that picture', detail: 'The sender uses a newer format. Open the scanner page that came with it.' };
   // Seldom it is the photo and not the picture: two pictures of the largest size can differ in a dozen colour values only, and from a poor
-  // photo the reader can take one for the other. The check tells. So first once more, and only then a new picture.
+  // photo the reader can take one for the other. The check tells. So first once more, and only then a new picture. The camera takes new
+  // photos by itself. A photo that was chosen stays what it is, and chosen again it ends the same way: there it takes another one.
+  const again = isChosen ? 'Take another photo or screenshot of the picture and choose that one.' : 'Try once more.';
   return {
     title: 'What came out is not a file',
-    detail: 'The picture was read, but what came out did not pass the check. Try once more. If it ends the same way, make the picture again with the Lux sender.',
+    detail: `The picture was read, but what came out did not pass the check. ${again} If it ends the same way, make the picture again with the Lux sender.`,
   };
 }
 
@@ -67,6 +72,22 @@ const WANTED = 4;
 const MANY = 5;
 /** The Camera app changes to a softer lens at about 15 cm, and the main lens of some iPhones needs 20. */
 const NEAREST = distance(0.2);
+/** Pixels of a screenshot for each pixel of the picture: below this it was made smaller. The reader measures one at 100 % as 0.9999999 at times. */
+const FULL_SIZE = 0.99;
+/**
+ * When this share of all that a picture of its class can show has got through, the picture is clear, and one of this format is read long
+ * before that. Measured with screenshots that were not read: not sharp enough, or with a bar over a part of the picture, they ended at
+ * 0.76 or less. A picture of another format ended above 0.999, also when it is shown 2 or 3 times as large, and at 0.93 on a screen that
+ * shows everything 1.5 times as large; one of which a few pixels in a hundred were changed at 0.93 to 0.98.
+ */
+const CLEAR = 0.9;
+
+/**
+ * Whether the picture was clear in a try for the content. If no file came out all the same, neither sharpness nor something in front of
+ * the picture is the reason, and another photo of it would end the same way.
+ * @param {{bits?: number, most?: number} | null} tried  what the try answered, see Reading.solve(); null: there was none
+ */
+export const isClear = (tried) => !!tried && tried.most > 0 && tried.bits >= CLEAR * tried.most;
 
 /**
  * Why the photos did not bring the file.
@@ -77,9 +98,22 @@ const NEAREST = distance(0.2);
  * @param {number} how.photos      how many were chosen
  * @param {number} how.count       how many have been added up so far
  * @param {boolean} how.hasCamera  this page can use the camera
+ * @param {boolean} [how.hasFailed]  the reader itself has failed at one of them, and has forgotten those before it
+ * @param {object | null} [how.tried]  what the try with all patience answered at the end, see isClear(); null: there was none
  */
-export function photoProblem(last, { kind, photos, count, hasCamera }) {
+export function photoProblem(last, { kind, photos, count, hasCamera, hasFailed = false, tried = null }) {
   const kept = count ? ' What has been read so far is kept.' : '';
+  // Whatever kind of file it was: another photo or screenshot of this picture would end the same way. Nothing of it is kept.
+  if (isClear(tried)) {
+    return {
+      title: 'This picture cannot be read by this page',
+      detail: 'The picture is clear, and still no file comes out: it was made by another version of the Lux sender, or it was changed afterwards. Make it again with the Lux sender that belongs to this page.',
+    };
+  }
+  if (hasFailed) {
+    const again = photos === 1 ? 'The reader failed, not the photo. Choose it again, or take another one.' : 'The reader failed, not the photos. Choose them again, or take others.';
+    return { title: 'The reading broke off', detail: `${again}${kept}` };
+  }
   if (!last) {
     const isScreenshot = kind === 'PNG';
     const [it, them] = isScreenshot ? ['that screenshot', 'these screenshots'] : ['that photo', 'these photos'];
@@ -90,7 +124,7 @@ export function photoProblem(last, { kind, photos, count, hasCamera }) {
   }
   if (last.kind === 'PNG') {
     return {
-      title: last.scale < 1 ? 'The picture is too small in the screenshot' : 'The screenshot is not sharp enough',
+      title: last.scale < FULL_SIZE ? 'The picture is too small in the screenshot' : 'The screenshot is not sharp enough',
       detail: `Show the picture with the Lux sender, with the zoom of that page at 100 %, and take the screenshot again.${kept}`,
     };
   }
