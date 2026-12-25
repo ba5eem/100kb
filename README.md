@@ -99,8 +99,8 @@ camera for them; photos and screenshots work there too. Once it is open, the pag
 
 The app needs iOS 17 or later.
 
-**With a Mac.** Open `ios/AirGapQR.xcodeproj` in Xcode 15 or later. In the target's *Signing & Capabilities*, choose your team and
-change the bundle identifier (`com.example.AirGapQR`) to one of your own. Connect the iPhone, select it, and run. A free Apple
+**With a Mac.** Open `ios/AirGapQR.xcodeproj` in Xcode 15 or later. In the *Signing & Capabilities* of the target *AirGapQR*, choose your team
+and change the bundle identifier (`com.example.AirGapQR`) to one of your own. Connect the iPhone, select it, and run. A free Apple
 ID is enough; the app then has to be installed again every 7 days.
 
 **Without a Mac, but with a computer.** Every run of the *iOS app* workflow on GitHub builds the app and attaches it as
@@ -120,8 +120,9 @@ The app asks for the camera and for nothing else. It contains no networking code
   workflow *Safari, still picture* does that on GitHub's Macs whenever the pages change.
 - **Simulated photos are read** by the scanner page, and by the reader of the app in its tests on Linux. The app itself is built with Xcode
   by the workflow *iOS app*, which has it read a filmed picture in the iOS Simulator: there, on an iPhone 17 Pro with iOS 26, all 100 KiB
-  were complete 21 seconds after the launch. The simulated camera has a lens that blurs, a sensor with a colour mosaic and noise, a hand
-  that is never quite straight, and the processing of a phone. This is what the full 100 KB took:
+  were complete about 20 seconds after the launch. Then a test taps its way through the app, on a large iPhone and on the smallest,
+  and gives it a screenshot and photos from the photo library. The simulated camera has a lens that blurs, a sensor with a colour mosaic
+  and noise, a hand that is never quite straight, and the processing of a phone. This is what the full 100 KB took:
 
   | what the simulated camera does | camera pixels per pixel of the picture | photos needed |
   | --- | --- | --- |

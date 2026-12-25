@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Writes ios/AirGapQR.xcodeproj from the files in ios/AirGapQR, without Xcode (Linux or macOS).
+# Writes ios/AirGapQR.xcodeproj from the files in ios/AirGapQR and ios/AirGapQRUITests, without Xcode (Linux or macOS).
 #
 #   gem install xcodeproj -v 1.28.1
 #   ruby tools/gen_xcodeproj.rb            # after adding, removing or renaming a file; commit the result
@@ -25,6 +25,7 @@ end
 
 module AirGapQRProject
   NAME    = 'AirGapQR' # the target, its product, the scheme and the source folder
+  TESTS   = "#{NAME}UITests" # the target of the tests that tap through the app, their product and their source folder
   IOS     = File.expand_path('../ios', __dir__)
   SOURCES = File.join(IOS, NAME)
   PROJECT = File.join(IOS, "#{NAME}.xcodeproj")
@@ -163,9 +164,26 @@ module AirGapQRProject
     }
   end
 
+  # Target level of the tests, the same in Debug and Release: the settings of Xcode's template.
+  def test_settings
+    {
+      'CODE_SIGN_STYLE' => 'Automatic',
+      'CURRENT_PROJECT_VERSION' => '1',
+      'DEVELOPMENT_TEAM' => '',
+      'GENERATE_INFOPLIST_FILE' => 'YES',
+      'MARKETING_VERSION' => '1.0',
+      'PRODUCT_BUNDLE_IDENTIFIER' => "com.example.#{TESTS}",
+      'PRODUCT_NAME' => '$(TARGET_NAME)',
+      'SWIFT_EMIT_LOC_STRINGS' => 'NO',
+      'SWIFT_VERSION' => '5.0',
+      'TARGETED_DEVICE_FAMILY' => '1', # iPhone
+      'TEST_TARGET_NAME' => NAME
+    }
+  end
+
   # Mirrors `folder` in `group` and puts each file in its build phase. Records what it adds in `files`,
-  # as path below ios/AirGapQR => build phase.
-  def add_folder(project, group, folder, phases, files)
+  # as path below `root` => build phase.
+  def add_folder(project, group, folder, phases, files, root = folder)
     Dir.children(folder).reject { |name| name.start_with?('.') }.sort.each do |name|
       path = File.join(folder, name)
       extension = File.extname(name)
@@ -173,7 +191,7 @@ module AirGapQRProject
       if File.directory?(path) && type.nil?
         subgroup = project.new(Obj::PBXGroup)
         subgroup.path = name
-        add_folder(project, subgroup, path, phases, files)
+        add_folder(project, subgroup, path, phases, files, root)
         group.children << subgroup unless subgroup.children.empty? # git keeps no empty folders either
         next
       end
@@ -184,8 +202,41 @@ module AirGapQRProject
       file.last_known_file_type = type || Xcodeproj::Constants::FILE_TYPES_BY_EXTENSION[extension.delete('.')]
       group.children << file
       phases[phase].add_file_reference(file) if phase
-      files[path.delete_prefix("#{SOURCES}/")] = phase
+      files[path.delete_prefix("#{root}/")] = phase
     end
+  end
+
+  # A target with the three build phases every Xcode template has. Built by hand so it holds what the template holds and nothing else.
+  def add_target(project, name, type, settings)
+    target = project.new(Obj::PBXNativeTarget)
+    project.targets << target
+    target.name = name
+    target.product_name = name
+    target.product_type = Xcodeproj::Constants::PRODUCT_TYPE_UTI[type]
+    target.product_reference = project.products_group.new_product_ref_for_target(name, type)
+    target.build_configuration_list = project.new(Obj::XCConfigurationList)
+    target.build_configuration_list.default_configuration_is_visible = '0'
+    target.build_configuration_list.default_configuration_name = 'Release'
+    %w[Debug Release].each do |configuration_name|
+      configuration = project.new(Obj::XCBuildConfiguration)
+      configuration.name = configuration_name
+      configuration.build_settings = settings
+      target.build_configuration_list.build_configurations << configuration
+    end
+    phases = { sources: Obj::PBXSourcesBuildPhase, frameworks: Obj::PBXFrameworksBuildPhase,
+               resources: Obj::PBXResourcesBuildPhase }.transform_values { |kind| project.new(kind) }
+    phases.each_value { |phase| target.build_phases << phase }
+    [target, phases]
+  end
+
+  # Adds the group that mirrors ios/NAME at `position` and returns its files.
+  def add_sources(project, name, position, phases)
+    group = project.new(Obj::PBXGroup)
+    group.path = name
+    project.main_group.children.insert(position, group)
+    files = {}
+    add_folder(project, group, File.join(IOS, name), phases, files)
+    files
   end
 
   def build(project_path)
@@ -197,31 +248,8 @@ module AirGapQRProject
       configuration.build_settings = project_settings(configuration.name)
     end
 
-    # Built by hand so the target holds what Xcode's template holds and nothing else.
-    target = project.new(Obj::PBXNativeTarget)
-    project.targets << target
-    target.name = NAME
-    target.product_name = NAME
-    target.product_type = Xcodeproj::Constants::PRODUCT_TYPE_UTI[:application]
-    target.product_reference = project.products_group.new_product_ref_for_target(NAME, :application)
-    target.build_configuration_list = project.new(Obj::XCConfigurationList)
-    target.build_configuration_list.default_configuration_is_visible = '0'
-    target.build_configuration_list.default_configuration_name = 'Release'
-    %w[Debug Release].each do |name|
-      configuration = project.new(Obj::XCBuildConfiguration)
-      configuration.name = name
-      configuration.build_settings = target_settings
-      target.build_configuration_list.build_configurations << configuration
-    end
-    phases = { sources: Obj::PBXSourcesBuildPhase, frameworks: Obj::PBXFrameworksBuildPhase,
-               resources: Obj::PBXResourcesBuildPhase }.transform_values { |kind| project.new(kind) }
-    phases.each_value { |phase| target.build_phases << phase }
-
-    group = project.new(Obj::PBXGroup)
-    group.path = NAME
-    main.children.insert(0, group)
-    files = {}
-    add_folder(project, group, SOURCES, phases, files)
+    target, phases = add_target(project, NAME, :application, target_settings)
+    files = { NAME => add_sources(project, NAME, 0, phases) }
 
     # The local packages, as Xcode 15 records "Add Package Dependencies > Add Local": relative to ios/.
     PACKAGES.each do |folder, library|
@@ -237,6 +265,10 @@ module AirGapQRProject
       phases[:frameworks].files << link
     end
 
+    tests, phases = add_target(project, TESTS, :ui_test_bundle, test_settings)
+    files[TESTS] = add_sources(project, TESTS, 1, phases)
+    tests.add_dependency(target)
+
     root.development_region = 'en'
     root.known_regions = %w[en Base]
     root.minimized_project_reference_proxies = nil # these two belong to newer formats than objectVersion 60
@@ -245,23 +277,29 @@ module AirGapQRProject
       'BuildIndependentTargetsInParallel' => '1',
       'LastSwiftUpdateCheck' => '1600',
       'LastUpgradeCheck' => '1600',
-      'TargetAttributes' => { target.uuid => { 'CreatedOnToolsVersion' => '16.0' } }
+      'TargetAttributes' => {
+        target.uuid => { 'CreatedOnToolsVersion' => '16.0' },
+        tests.uuid => { 'CreatedOnToolsVersion' => '16.0', 'TestTargetID' => target.uuid }
+      }
     }
 
     count = project.objects.size
-    StableIDs.new([project]).generate! # also renames the TargetAttributes key
+    StableIDs.new([project]).generate! # also renames the ids in TargetAttributes and in the dependency
     raise 'two objects were given the same id' unless project.objects.size == count
 
-    [project, target, files]
+    [project, target, tests, files]
   end
 
-  # Writes the three files of the project into `project_path` and returns the files it found.
+  # Writes the three files of the project into `project_path` and returns the files it found, by target.
   def write(project_path)
-    project, target, files = build(project_path)
+    project, target, tests, files = build(project_path)
     project.save
     scheme = Xcodeproj::XCScheme.new
     scheme.add_build_target(target)
+    scheme.add_test_target(tests) # built for testing only
     scheme.set_launch_target(target)
+    # Otherwise Xcode films every UI test, and on a Mac with few processors that takes one of them.
+    scheme.test_action.xml_element.attributes['preferredScreenCaptureFormat'] = 'screenshots'
     scheme.save_as(project_path, NAME, true)
     FileUtils.mkdir_p(File.join(project_path, 'project.xcworkspace'))
     File.write(File.join(project_path, OUTPUTS[1]), <<~XML)
@@ -276,14 +314,43 @@ module AirGapQRProject
     files
   end
 
+  # What is wrong with the files of one target: its build phases have to hold exactly the files found on disk.
+  def problems_with_files(target, files)
+    built = { sources: target.source_build_phase, resources: target.resources_build_phase }.flat_map do |phase, object|
+      object.files.map { |file| [file.file_ref.full_path.to_s, phase] }
+    end
+    expected = files.reject { |_, phase| phase.nil? }.map { |path, phase| ["#{target.name}/#{path}", phase] }
+    names = expected.map { |path, _| File.basename(path) }
+    twice = names.select { |name| names.count(name) > 1 }.uniq
+    problems = []
+    problems << "the build phases of #{target.name} hold #{built.sort} instead of #{expected.sort}" unless built.sort == expected.sort
+    problems << "there is no Swift file under ios/#{target.name}" unless files.value?(:sources)
+    problems << "#{twice.join(', ')}: two files in one target cannot share a name" unless twice.empty?
+    problems
+  end
+
+  # What is wrong with the target of the tests. Xcode runs UI tests on the app that the settings, the attributes and the dependency name.
+  def problems_with_tests(project, target, tests)
+    problems = []
+    problems << 'the UI tests are not of the kind that taps' unless tests.product_type == Xcodeproj::Constants::PRODUCT_TYPE_UTI[:ui_test_bundle]
+    problems << 'the UI tests do not depend on the app' unless
+      tests.dependencies.map(&:target) == [target] && tests.dependencies.map { |one| one.target_proxy.remote_global_id_string } == [target.uuid] &&
+      tests.dependencies.map { |one| one.target_proxy.container_portal } == [project.root_object.uuid]
+    problems << 'the UI tests name another app in TargetAttributes' unless
+      project.root_object.attributes['TargetAttributes'].dig(tests.uuid, 'TestTargetID') == target.uuid
+    problems << 'the UI tests link a package' unless tests.package_product_dependencies.empty? && tests.frameworks_build_phase.files.empty?
+    problems
+  end
+
   # Reads the written project back and stops unless it is one Xcode can open and build: every object is
   # reachable and every file or group sits in exactly one group (Xcode refuses a project that breaks
   # this), the build phases hold exactly the files found on disk, the settings and the packages came
-  # through, the scheme points at the target, and the files the settings name are there and readable.
+  # through, the scheme points at the targets, and the files the settings name are there and readable.
   def verify!(project_path, files)
     problems = []
     project = Xcodeproj::Project.open(project_path)
-    target = project.targets.first
+    target, tests, *others = project.targets
+    problems << "the targets are #{project.targets.map(&:name).join(', ')}" unless [target.name, tests.name] == [NAME, TESTS] && others.empty?
 
     grouped = project.objects.grep(Obj::PBXGroup).flat_map { |group| group.children.map(&:uuid) }
     project.objects.each do |object|
@@ -294,18 +361,11 @@ module AirGapQRProject
       problems << "#{object.display_name} is in #{count} groups instead of one" unless count == 1
     end
 
-    built = { sources: target.source_build_phase, resources: target.resources_build_phase }.flat_map do |phase, object|
-      object.files.map { |file| [file.file_ref.full_path.to_s, phase] }
-    end
-    expected = files.reject { |_, phase| phase.nil? }.map { |path, phase| ["#{NAME}/#{path}", phase] }
-    problems << "the build phases hold #{built.sort} instead of #{expected.sort}" unless built.sort == expected.sort
-    problems << "there is no Swift file under ios/#{NAME}" unless files.value?(:sources)
-    names = expected.map { |path, _| File.basename(path) }
-    twice = names.select { |name| names.count(name) > 1 }.uniq
-    problems << "#{twice.join(', ')}: two files in one target cannot share a name" unless twice.empty?
+    [target, tests].each { |one| problems.concat(problems_with_files(one, files[one.name])) }
+    problems.concat(problems_with_tests(project, target, tests))
 
     REQUIRED.each do |name, phase|
-      problems << "ios/#{NAME}/#{name} is missing or in the wrong build phase" unless files.key?(name) && files[name] == phase
+      problems << "ios/#{NAME}/#{name} is missing or in the wrong build phase" unless files[NAME].key?(name) && files[NAME][name] == phase
       next unless File.file?(File.join(SOURCES, name))
 
       begin
@@ -344,13 +404,18 @@ module AirGapQRProject
       problems << "project settings (#{configuration.name}) changed on the way" unless
         configuration.build_settings == project_settings(configuration.name)
     end
-    target.build_configurations.each do |configuration|
-      problems << "target settings (#{configuration.name}) changed on the way" unless
-        configuration.build_settings == target_settings
+    { target => target_settings, tests => test_settings }.each do |one, settings|
+      one.build_configurations.each do |configuration|
+        problems << "settings of #{one.name} (#{configuration.name}) changed on the way" unless configuration.build_settings == settings
+      end
     end
 
-    blueprints = File.binread(File.join(project_path, SCHEME)).scan(/BlueprintIdentifier = "(\h+)"/).flatten.uniq
-    problems << 'the scheme does not point at the app target' unless blueprints == [target.uuid]
+    scheme = Xcodeproj::XCScheme.new(File.join(project_path, SCHEME))
+    launched = [scheme.launch_action, scheme.profile_action].map { |action| action.buildable_product_runnable.buildable_reference.target_uuid }
+    problems << 'the scheme does not build and start the app alone' unless
+      scheme.build_action.entries.flat_map { |entry| entry.buildable_references.map(&:target_uuid) } == [target.uuid] && launched.uniq == [target.uuid]
+    problems << 'the scheme does not test with the UI tests' unless
+      scheme.test_action.testables.reject(&:skipped?).flat_map { |one| one.buildable_references.map(&:target_uuid) } == [tests.uuid]
 
     pbxproj = File.join(project_path, OUTPUTS[0])
     written = File.binread(pbxproj)
@@ -369,7 +434,7 @@ module AirGapQRProject
       files = write(fresh)
       verify!(fresh, files)
 
-      entry_points = files.keys.count { |path| path.end_with?('.swift') && File.binread(File.join(SOURCES, path)) =~ /^\s*@main\b/ }
+      entry_points = files[NAME].keys.count { |path| path.end_with?('.swift') && File.binread(File.join(SOURCES, path)) =~ /^\s*@main\b/ }
       warn "warning: #{entry_points} Swift files start a line with @main; an app has exactly one" unless entry_points == 1
 
       stale = OUTPUTS.reject do |file|
@@ -381,10 +446,10 @@ module AirGapQRProject
         FileUtils.mkdir_p(File.dirname(File.join(PROJECT, file)))
         FileUtils.cp(File.join(fresh, file), File.join(PROJECT, file))
       end
-      counts = files.values.group_by(&:itself).transform_values(&:size)
+      counts = files[NAME].values.group_by(&:itself).transform_values(&:size)
       puts "ios/#{NAME}.xcodeproj #{check ? 'is up to date' : (stale.empty? ? 'unchanged' : 'written')}: " \
            "#{counts[:sources]} Swift files, #{counts[:resources]} resources, " \
-           "not built: #{files.select { |_, phase| phase.nil? }.keys.join(', ')}"
+           "not built: #{files[NAME].select { |_, phase| phase.nil? }.keys.join(', ')}; Swift files of UI tests: #{files[TESTS].size}"
     end
   end
 end

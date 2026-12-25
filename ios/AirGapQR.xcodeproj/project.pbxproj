@@ -28,6 +28,7 @@
 		8D395FB6B2CC54966EC015DD /* AGQRKit in Frameworks */ = {isa = PBXBuildFile; productRef = 93263DBA9351B2B46ABA7073 /* AGQRKit */; };
 		8E2D157B5E3C2E267CEAEA76 /* ScannerNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFFFAA77E05F343C4C5C3660 /* ScannerNotice.swift */; };
 		92F20A2A6C9000E5288D9559 /* PhoneServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3FF6469AE8BC1CD9C51CCE0 /* PhoneServices.swift */; };
+		9462D18367EE8F69EBC7DFB6 /* WalkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70C59268B43E9896C444AFBF /* WalkTests.swift */; };
 		9B8BD11CB82A8DE4E6B8276A /* AirGapQRApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E8DBD66E61AFDBD40A7C421 /* AirGapQRApp.swift */; };
 		A10003DB019DA49051D8D1D9 /* ResultScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34FD824AEDEAE9537FE133DA /* ResultScreen.swift */; };
 		AA5FC22976B1062BC6A77492 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 58B7011CB394613D75B7DAE3 /* PrivacyInfo.xcprivacy */; };
@@ -42,6 +43,16 @@
 		F340C3AC45BB2FF860A6770D /* CameraPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DCBA9CEA47DB5CD82958E08 /* CameraPreview.swift */; };
 		F428E118A0A07010874FE335 /* TestPicturesSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 713D32AF519D2762E2BD206A /* TestPicturesSheet.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C2FD7A39D9C45B39842D5083 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D2C34F90ED48FFBCC3C85FF6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E3222938B0463352886A11F0;
+			remoteInfo = AirGapQR;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		01CCE739D11601A24DB07453 /* LuxCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LuxCamera.swift; sourceTree = "<group>"; };
@@ -60,6 +71,7 @@
 		59DA29114AE21BE61FF4325A /* AirGapQR.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AirGapQR.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		62759C6C6F48EA66A3BF776A /* DiagnosticsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsPanel.swift; sourceTree = "<group>"; };
 		708CA1C552FD14E011F9C467 /* LuxStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LuxStage.swift; sourceTree = "<group>"; };
+		70C59268B43E9896C444AFBF /* WalkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalkTests.swift; sourceTree = "<group>"; };
 		713D32AF519D2762E2BD206A /* TestPicturesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestPicturesSheet.swift; sourceTree = "<group>"; };
 		7CA27282B37E5AF934807CFC /* ScanPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanPanel.swift; sourceTree = "<group>"; };
 		8E8DBD66E61AFDBD40A7C421 /* AirGapQRApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AirGapQRApp.swift; sourceTree = "<group>"; };
@@ -77,6 +89,7 @@
 		E48C5C98F334C9AEB740AA74 /* PhotoPixels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPixels.swift; sourceTree = "<group>"; };
 		E5FA936F2C3BBBD76C1A0175 /* LuxScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LuxScanner.swift; sourceTree = "<group>"; };
 		E66994E9C599EA65E1763552 /* CaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureController.swift; sourceTree = "<group>"; };
+		F505741C2E17307311D7CA4A /* AirGapQRUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AirGapQRUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FFFFAA77E05F343C4C5C3660 /* ScannerNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerNotice.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -90,6 +103,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FC1B492668B691B0C7378239 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -97,6 +117,7 @@
 			isa = PBXGroup;
 			children = (
 				59DA29114AE21BE61FF4325A /* AirGapQR.app */,
+				F505741C2E17307311D7CA4A /* AirGapQRUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -173,10 +194,19 @@
 			path = Lux;
 			sourceTree = "<group>";
 		};
+		B387E39585C1E6235E909269 /* AirGapQRUITests */ = {
+			isa = PBXGroup;
+			children = (
+				70C59268B43E9896C444AFBF /* WalkTests.swift */,
+			);
+			path = AirGapQRUITests;
+			sourceTree = "<group>";
+		};
 		BF6C860FAC93D06CD59B9BBA = {
 			isa = PBXGroup;
 			children = (
 				737206FE9BC0C187F3028544 /* AirGapQR */,
+				B387E39585C1E6235E909269 /* AirGapQRUITests */,
 				59FBB705B4885B9361A2DC2A /* Products */,
 			);
 			sourceTree = "<group>";
@@ -184,6 +214,24 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		466C94E40D5F64D972ECD70D /* AirGapQRUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 34512553E061D88F029DFABF /* Build configuration list for PBXNativeTarget "AirGapQRUITests" */;
+			buildPhases = (
+				C4A88CC07F58C1E9494FF857 /* Sources */,
+				FC1B492668B691B0C7378239 /* Frameworks */,
+				B599DA851CF00F16A038EBE5 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F97D15CA54D0886E0559C1BD /* PBXTargetDependency */,
+			);
+			name = AirGapQRUITests;
+			productName = AirGapQRUITests;
+			productReference = F505741C2E17307311D7CA4A /* AirGapQRUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		E3222938B0463352886A11F0 /* AirGapQR */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0C8F802A52FAAC0B935420AF /* Build configuration list for PBXNativeTarget "AirGapQR" */;
@@ -215,6 +263,10 @@
 				LastSwiftUpdateCheck = 1600;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					466C94E40D5F64D972ECD70D = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = E3222938B0463352886A11F0;
+					};
 					E3222938B0463352886A11F0 = {
 						CreatedOnToolsVersion = 16.0;
 					};
@@ -238,6 +290,7 @@
 			projectRoot = "";
 			targets = (
 				E3222938B0463352886A11F0 /* AirGapQR */,
+				466C94E40D5F64D972ECD70D /* AirGapQRUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -249,6 +302,13 @@
 			files = (
 				0EE09D9676B7EB3FEE08E0A5 /* Assets.xcassets in Resources */,
 				AA5FC22976B1062BC6A77492 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B599DA851CF00F16A038EBE5 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -292,9 +352,43 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C4A88CC07F58C1E9494FF857 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9462D18367EE8F69EBC7DFB6 /* WalkTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		F97D15CA54D0886E0559C1BD /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = AirGapQR;
+			target = E3222938B0463352886A11F0 /* AirGapQR */;
+			targetProxy = C2FD7A39D9C45B39842D5083 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		173E7BC599F149A9D425B883 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.AirGapQRUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = AirGapQR;
+			};
+			name = Debug;
+		};
 		7EC3F5B5041CE4D2814E86E6 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -450,6 +544,23 @@
 			};
 			name = Debug;
 		};
+		C55827473381BDDAA4046B08 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.AirGapQRUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = AirGapQR;
+			};
+			name = Release;
+		};
 		F985EA924F34B2A4860862AA /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -503,6 +614,15 @@
 			buildConfigurations = (
 				B62C3CE657BF13D066ABA360 /* Debug */,
 				F985EA924F34B2A4860862AA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		34512553E061D88F029DFABF /* Build configuration list for PBXNativeTarget "AirGapQRUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				173E7BC599F149A9D425B883 /* Debug */,
+				C55827473381BDDAA4046B08 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
