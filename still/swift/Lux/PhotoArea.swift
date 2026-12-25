@@ -39,9 +39,9 @@ public struct PhotoArea: Equatable, Sendable {
 
     /// Where to look for the picture in a photo of which nothing is known, in this order.
     ///
-    /// First in all of it at once, or in parts if it is too long for the core. The core searches a large photo in a reduced view, which finds
-    /// every picture with 2 or more pixels per module. Fewer than that only happens in the screenshot of a large screen, so parts follow
-    /// that are searched without reducing them.
+    /// First in all of it at once, or in parts if it is too long for the core. The core searches a large photo in a reduced view, and is sure
+    /// to find a picture whose modules take 1.2 pixels there. Smaller ones may have been missed, so parts follow that are reduced less: by 2
+    /// at most in any photo, and not at all in one that may be a screenshot. Only there is a picture of use with less than 2.4 pixels per module.
     public static func searches(width: Int, height: Int) -> [PhotoArea] {
         let short = min(width, height) / 2 * 2, long = max(width, height) / 2 * 2
         guard short >= smallestSide else { return [PhotoArea(x: 0, y: 0, width: width, height: height)] }
@@ -53,15 +53,23 @@ public struct PhotoArea: Equatable, Sendable {
                 ? PhotoArea(x: start, y: 0, width: length, height: short)
                 : PhotoArea(x: 0, y: start, width: short, height: length)
         }
-        let part = 2048, overlap = 800, largestScreenshot = 24_000_000
-        if width * height > part * part, width * height <= largestScreenshot {
-            for y in starts(of: part, in: height, overlap: overlap) {
-                for x in starts(of: part, in: width, overlap: overlap) {
-                    areas.append(PhotoArea(x: x, y: y, width: min(part, width - x / 2 * 2), height: min(part, height - y / 2 * 2)))
-                }
-            }
+        // The parts overlap by as much as the largest picture takes that may have been missed. A photo may show it turned by 45 degrees.
+        let sure = 1.2, side = 380.0, anyAngle = 1.45, upright = 1.1, largestScreenshot = 24_000_000
+        if let reduction = reduction(width: length, height: short), reduction > 2 {
+            areas += parts(of: 4096, overlap: Int(anyAngle * side * sure * Double(reduction)), width: width, height: height)
+        }
+        if width * height > 2048 * 2048, width * height <= largestScreenshot {
+            areas += parts(of: 2048, overlap: Int(upright * side * sure * 2), width: width, height: height)
         }
         return areas
+    }
+
+    private static func parts(of side: Int, overlap: Int, width: Int, height: Int) -> [PhotoArea] {
+        starts(of: side, in: height, overlap: overlap).flatMap { y in
+            starts(of: side, in: width, overlap: overlap).map { x in
+                PhotoArea(x: x, y: y, width: min(side, width - x / 2 * 2), height: min(side, height - y / 2 * 2))
+            }
+        }
     }
 
     private static func starts(of part: Int, in length: Int, overlap: Int) -> [Int] {
@@ -71,14 +79,20 @@ public struct PhotoArea: Equatable, Sendable {
 
     private static let smallestSide = 40
 
-    /// Whether the core can search a photo of this size. It looks for the corner marks in views that it reduces by these numbers, and
-    /// leaves out those that do not fit into its tables (`find` and `shrink` in core/read.h).
-    static func isSearchable(width: Int, height: Int) -> Bool {
+    /// By how much the core reduces a photo of this size to look for the corner marks. It begins with the shorter side divided by 1400, and
+    /// leaves out views that do not fit into its tables (`find` and `shrink` in core/read.h). nil when the first two do not fit: it would go on
+    /// with a coarser one, but parts of the photo show more.
+    static func reduction(width: Int, height: Int) -> Int? {
         let short = min(width, height), long = max(width, height)
         let first = max(1, short / 1400)
-        return [first, max(1, first - 1), first + 1].contains {
+        return [first, first + 1].first {
             short / $0 >= smallestSide && long / $0 <= 8400 && (long / $0) * (short / $0) <= 2100 * 2100
         }
+    }
+
+    /// Whether one of the core's first two views fits a photo of this size.
+    static func isSearchable(width: Int, height: Int) -> Bool {
+        reduction(width: width, height: height) != nil
     }
 }
 

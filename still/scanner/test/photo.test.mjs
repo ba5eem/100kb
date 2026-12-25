@@ -27,9 +27,27 @@ test('wherever a picture is in a screenshot, one of the views shows all of it, l
 test('the first view is the whole photo, and a photo of a camera is not searched for hopelessly small pictures', () => {
   const [first] = viewsOf(8064, 6048);
   assert.deepEqual([first.x, first.y, first.width, first.height], [0, 0, 8064, 6048]);
-  assert.equal(viewsOf(4032, 3024, 2.4).length, 1);
-  assert.ok(viewsOf(5712, 4284, 2.4).length <= 8);
-  assert.ok(viewsOf(8064, 6048, 2.4).length <= 8);
+  assert.equal(viewsOf(4032, 3024, { isPhoto: true }).length, 1);
+  assert.ok(viewsOf(5712, 4284, { isPhoto: true }).length <= 13);
+  assert.ok(viewsOf(8064, 6048, { isPhoto: true }).length <= 13);
+});
+
+test('in a photo of a camera the picture may lie at any angle, also across the seams of the views', () => {
+  for (const [width, height] of [[4032, 3024], [5712, 4284], [8064, 6048], [4284, 5712]]) {
+    const views = viewsOf(width, height, { isPhoto: true });
+    for (const size of [2.4, 3, 3.3, 3.8, 4.4, 4.7, 6]) {
+      const side = 380 * size * Math.SQRT2; // turned by 45 degrees
+      if (side > Math.min(width, height)) continue;
+      for (let i = 0; i <= 40; i++) {
+        for (let j = 0; j <= 40; j++) {
+          const x = (i / 40) * (width - side);
+          const y = (j / 40) * (height - side);
+          const isSeen = views.some((v) => x >= v.x && y >= v.y && x + side <= v.x + v.width && y + side <= v.y + v.height && size * v.scale >= 1.19);
+          assert.ok(isSeen, `${width}x${height}: a picture at ${size} pixels, ${Math.round(x)}, ${Math.round(y)}`);
+        }
+      }
+    }
+  }
 });
 
 test('the search has an end, however large the photo is', () => {

@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test';
 import { packPayload } from '../js/payload.js';
 import { ADDED, NOTHING, POOR } from '../js/reader.js';
 import { darkFrames, fifthHidden, muchNoise } from './frames.mjs';
-import { blurred, covered, developed, newReader, photo, planes, sha256, spotted, striped, testBytes, testPayload, wavy, within } from './pictures.mjs';
+import { blurred, covered, developed, newReader, photo, planes, seenFrom, sha256, spotted, striped, testBytes, testPayload, wavy, within } from './pictures.mjs';
 
 const reader = await newReader();
 beforeEach(() => reader.reset());
@@ -202,6 +202,36 @@ for (const [classIndex, scale] of [[0, 6], [2, 5], [5, 7]]) {
     assert.equal(sha256(reader.payload()), sha256(testPayload(classIndex)));
   });
 }
+
+test('a picture is found however the camera is turned and tilted, and the photos are put together', () => {
+  const shot = blurred(photo(4, { scale: 3, background: [255, 255, 255] }), 1);
+  const views = [
+    { turn: 45 }, { turn: 135 }, { turn: 224 }, { turn: 317 },
+    { tilt: 25, far: 1.5 }, { turn: 43, tilt: 20 }, { turn: 32, tilt: 30, far: 1.4 },
+  ];
+  for (const [n, view] of views.entries()) {
+    assert.equal(add(seenFrom(shot, view)), ADDED, JSON.stringify(view));
+    assert.equal(reader.info.count, n + 1, JSON.stringify(view));
+  }
+  assert.equal(reader.solve(), true);
+  assert.equal(sha256(reader.payload()), sha256(testPayload(4)));
+});
+
+test('the mark of a QR code is not taken for the corner beside it, which lies in the shade and shows later than the others', () => {
+  const [scale, margin] = [2, 120];
+  const shot = photo(4, { scale, margin, background: [255, 255, 255] });
+  const paint = (x, y, reach, change) => { // a square around a place of the picture
+    for (let j = margin + (y - reach) * scale; j < margin + (y + reach) * scale; j++) {
+      const row = 4 * (j * shot.width + margin);
+      for (let at = row + 4 * (x - reach) * scale; at < row + 4 * (x + reach) * scale; at++) shot.data[at] = change(shot.data[at]);
+    }
+  };
+  paint(9, 371, 21, (value) => 0.85 * value);
+  for (const [reach, value] of [[9, 0], [6.5, 255], [4, 0]]) paint(-25, 410, reach, () => value);
+  assert.equal(add(within(blurred(shot, 0.8), { width: 2400, height: 2400, x: 700, y: 700 })), ADDED);
+  assert.equal(reader.solve(), true);
+  assert.equal(sha256(reader.payload()), sha256(testPayload(4)));
+});
 
 for (const classIndex of [2, 3, 4, 5]) {
   test(`dust on the screen or a mouse pointer over a sharp picture does no harm, class ${classIndex}`, () => {

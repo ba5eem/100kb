@@ -173,6 +173,30 @@ export function striped({ data, width, height }, scale) {
   return { data: out, width, height };
 }
 
+/** The same photo with the camera turned by `turn` degrees and `tilt` degrees to the side, `far` photo widths away; on white. */
+export function seenFrom({ data, width }, { turn = 0, tilt = 0, far = 1.7 }) {
+  const [t, l] = [(turn * Math.PI) / 180, (tilt * Math.PI) / 180];
+  const side = Math.ceil(1.5 * width);
+  const out = new Uint8ClampedArray(side * side * 4).fill(255);
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const [u, v] = [x + 0.5 - side / 2, y + 0.5 - side / 2];
+      const across = u / (Math.cos(l) - (u * Math.sin(l)) / (far * width)); // where this ray meets the screen
+      const down = v * (1 + (across * Math.sin(l)) / (far * width));
+      const [from, row] = [across * Math.cos(t) + down * Math.sin(t) + width / 2 - 0.5, down * Math.cos(t) - across * Math.sin(t) + width / 2 - 0.5];
+      const [i, j] = [Math.floor(from), Math.floor(row)];
+      if (i < 0 || j < 0 || i > width - 2 || j > width - 2) continue;
+      const at = 4 * (j * width + i);
+      for (let c = 0; c < 3; c++) {
+        const upper = data[at + c] * (1 - from + i) + data[at + 4 + c] * (from - i);
+        const lower = data[at + 4 * width + c] * (1 - from + i) + data[at + 4 * width + 4 + c] * (from - i);
+        out[4 * (y * side + x) + c] = upper * (1 - row + j) + lower * (row - j);
+      }
+    }
+  }
+  return { data: out, width: side, height: side };
+}
+
 /** The same photo somewhere in a larger one, as in a screenshot of a whole page. */
 export function within({ data, width, height }, { width: across, height: down, x, y }) {
   const out = new Uint8ClampedArray(across * down * 4).fill(255);

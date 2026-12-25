@@ -10,10 +10,11 @@ import { areaAround } from './geometry.js';
 const VIEW_SIDE = 2048;
 /** It finds a picture for certain if each of its pixels takes at least so many of the view. */
 const SURE = 1.2;
-/** A photo with no more pixels than this is read as it is, without a search. */
+/** A photo with no more pixels than this, and no longer than that, is read as it is, without a search. The reader has no room for more. */
 const READ_WHOLE = 4_400_000;
+const LONGEST_WHOLE = 8400;
 
-/** The most views of one photo. 48 megapixels need 42 of them, and no photo should keep anybody waiting for minutes. */
+/** The most views of one photo. A screenshot of 48 megapixels needs 42 of them, and none should keep anybody waiting for minutes. */
 const MOST_VIEWS = 120;
 
 /** A photo with more pixels than this was made by a camera, and then a picture whose pixels are smaller than the second number is no use. */
@@ -58,10 +59,12 @@ export function kindOf(bytes) {
 /**
  * The views in which the picture is searched, one after the other: all of the photo first, then parts of it, each time with twice
  * the detail. The parts overlap by as much as the largest picture takes that may have been missed before.
- * @param {number} smallest  pictures with less than so many pixels for each of their pixels need not be found
+ * @param {{isPhoto?: boolean}} what  whether a camera made it. Then the picture may lie at any angle, and very small ones are left out.
  * @returns {Array<{x: number, y: number, width: number, height: number, scale: number}>}  areas of the photo, and their size in the view
  */
-export function viewsOf(width, height, smallest = 1) {
+export function viewsOf(width, height, { isPhoto = false } = {}) {
+  const smallest = isPhoto ? USEFUL_IN_PHOTO : 1;
+  const extent = isPhoto ? 1.45 : 1.1; // the picture's width and height in its own sides, with a little to spare: 1.41 at 45 degrees
   const views = [];
   let scale = Math.min(1, VIEW_SIDE / Math.max(width, height));
   let overlap = 0;
@@ -78,7 +81,7 @@ export function viewsOf(width, height, smallest = 1) {
       for (const x of columns) views.push({ x, y, width: Math.min(side, width), height: Math.min(side, height), scale });
     }
     if (scale === 1 || SURE / scale <= smallest) return views;
-    overlap = Math.ceil((1.1 * PICTURE_SIDE * SURE) / scale); // a little more, for one that lies at an angle
+    overlap = Math.ceil((extent * PICTURE_SIDE * SURE) / scale);
     scale = Math.min(1, 2 * scale);
   }
 }
@@ -213,9 +216,9 @@ export class PhotoReader {
       show(image, size.width, size.height);
       const pixels = size.width * size.height;
       const whole = { x: 0, y: 0, ...size };
-      if (pixels <= READ_WHOLE) return { picture: this.draw(image, whole, 1), area: whole, scale: 1, size, kind };
+      if (pixels <= READ_WHOLE && Math.max(size.width, size.height) <= LONGEST_WHOLE) return { picture: this.draw(image, whole, 1), area: whole, scale: 1, size, kind };
       const isPhoto = pixels > LARGE_PHOTO && ['JPEG', 'HEIC'].includes(kind);
-      for (const view of viewsOf(size.width, size.height, isPhoto ? USEFUL_IN_PHOTO : 1)) {
+      for (const view of viewsOf(size.width, size.height, { isPhoto })) {
         const found = await search(this.draw(image, view, view.scale, { isMirrored: true }));
         if (!found) continue;
         const marks = found.map(({ x, y }) => ({ x: view.x + x / view.scale, y: view.y + y / view.scale }));

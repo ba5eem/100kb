@@ -361,7 +361,7 @@ final class ScanTests: XCTestCase {
         }
         for (width, height) in [
             (1179, 2556), (2560, 1440), (2200, 2001), (2101, 2105), (3840, 2160), (2732, 2048), (2049, 2561), (4624, 2084), (7001, 2790), (5312, 2988),
-            (6016, 3384), (8000, 900), (900, 8000), (16_000, 1000), (8064, 6048),
+            (6016, 3384), (8000, 900), (900, 8000), (16_000, 1000), (5712, 4284), (8064, 6048), (6048, 8064),
         ] {
             let parts = PhotoArea.searches(width: width, height: height)
             XCTAssertLessThan(parts.count, 40)
@@ -370,17 +370,27 @@ final class ScanTests: XCTestCase {
                 XCTAssertTrue(PhotoArea.isSearchable(width: part.width, height: part.height), "\(part)")
             }
             func assertFound(size: Int, in parts: [PhotoArea]) {
-                for x in stride(from: 0, through: width - size, by: 31) {
-                    for y in stride(from: 0, through: height - size, by: 31) {
+                guard size <= min(width, height) else { return }
+                for x in stride(from: 0, through: width - size, by: 61) {
+                    for y in stride(from: 0, through: height - size, by: 61) {
                         let isInside = parts.contains { $0.x <= x && $0.y <= y && $0.x + $0.width >= x + size - 1 && $0.y + $0.height >= y + size - 1 }
                         XCTAssertTrue(isInside, "\(size) at \(x), \(y) in \(width) x \(height)")
                     }
                 }
             }
-            // Wherever a picture is, it lies whole in one of the parts, even if it is as large as the photo is wide. With up to 2 pixels
-            // per module it has to be one of those that the core searches without reducing them.
+            // Wherever a picture is, it lies whole in one of the parts, even if it is as large as the photo is wide.
             assertFound(size: min(width, height), in: parts)
-            if width * height <= 24_000_000 { assertFound(size: 760, in: parts.filter { $0.width * $0.height <= 2100 * 2100 }) }
+            // And in that part it is large enough for the core, which has to reduce the large parts. In a photo it may lie at any angle.
+            for pixels in [2.4, 3, 3.5, 4, 4.7, 5.5] {
+                let size = Int(pixels * 380 * 2.0.squareRoot()) + 1
+                guard size <= min(width, height) else { continue }
+                assertFound(size: size, in: parts.filter { 1.2 * Double(PhotoArea.reduction(width: $0.width, height: $0.height) ?? 99) <= pixels })
+            }
+            // In a screenshot it can be smaller, but it is upright.
+            guard width * height <= 24_000_000 else { continue }
+            for pixels in [1, 1.5, 2, 2.3] {
+                assertFound(size: Int(pixels * 380), in: parts.filter { PhotoArea.reduction(width: $0.width, height: $0.height) == 1 })
+            }
         }
     }
 

@@ -2,6 +2,7 @@
 //
 //   - screenshots of the sender page as phones and desktops make them, up to the largest screens;
 //   - the picture at 1, 2 and 3 pixels for each of its pixels, anywhere in the screenshot, and at a size in between;
+//   - photos as large as iPhones take them, with the picture at an angle;
 //   - files that are no photos or did not arrive whole, screenshots without the picture, with one that is too small or not sharp, or
 //     with another one, and the right one among them;
 //   - a picture that is clear in every pixel, and that this page cannot read all the same.
@@ -39,10 +40,11 @@ const pictures = { note: pictureOf(NOTE, 'note ключ.txt', 'text/plain'), ful
 
 /**
  * Screenshots of a page that shows a picture. `size`: pixels of the screenshot for each pixel of the picture; `at`: where its corner
- * is in the screenshot; `blur`: as after a messenger or a browser zoom that is not a whole number.
+ * is in the screenshot; `turn`: by how many degrees it is then turned around its middle; `isSmooth`: as after a messenger or a browser zoom
+ * that is not a whole number.
  */
 const browser = await chromium.launch();
-async function screenshot(name, { picture = 'note', width, height, size, at: [x, y], background = '#fff', type = 'png', isSmooth = false }) {
+async function screenshot(name, { picture = 'note', width, height, size, at: [x, y], turn = 0, background = '#fff', type = 'png', isSmooth = false }) {
   const file = join(work, `${name}.${type}`);
   const page = await browser.newPage();
   const base64 = await page.evaluate(
@@ -59,10 +61,13 @@ async function screenshot(name, { picture = 'note', width, height, size, at: [x,
       for (let line = 1; line < 40; line += 2) context.fillText('Some text that is on the page, above and below the picture. '.repeat(3), 10, (line * o.height) / 40);
       context.imageSmoothingEnabled = o.isSmooth;
       context.imageSmoothingQuality = 'high';
-      context.drawImage(small, o.x, o.y, 380 * o.size, 380 * o.size);
+      const half = 190 * o.size;
+      context.translate(o.x + half, o.y + half);
+      context.rotate((o.turn * Math.PI) / 180);
+      context.drawImage(small, -half, -half, 2 * half, 2 * half);
       return canvas.toDataURL(`image/${o.type}`, 0.92).split(',')[1];
     },
-    { pixels: pictures[picture], width, height, size, x, y, background, type, isSmooth },
+    { pixels: pictures[picture], width, height, size, x, y, turn, background, type, isSmooth },
   );
   await page.close();
   writeFileSync(file, Buffer.from(base64, 'base64'));
@@ -142,6 +147,7 @@ await run('large', {
       await screenshot('wide', { width: 3440, height: 1440, size: 1, at: [2977, 1013] }),
       await screenshot('five', { width: 5120, height: 2880, size: 2, at: [2301, 1207], background: '#b5b5b5' }),
       await screenshot('scrolled', { width: 1290, height: 7000, size: 3, at: [75, 5113] }),
+      await screenshot('narrow', { width: 390, height: 9000, size: 1, at: [5, 5113] }),
     ]),
 });
 
@@ -156,6 +162,16 @@ await run('full', {
       FULL,
       'full.bin',
     ),
+});
+
+// Small in a large photo, and at an angle: the reader finds it all the same, in a view of the whole photo that is much smaller. If it did not,
+// the picture would lie whole in one of the parts that come next; photo.test.mjs checks that.
+await run('turned', {
+  steps: async (tools) =>
+    readAll(tools, [
+      await screenshot('turned-24', { width: 5712, height: 4284, size: 3.4, at: [3710, 2017], turn: 137, type: 'jpeg', isSmooth: true }),
+      await screenshot('turned-48', { width: 8064, height: 6048, size: 4.42, at: [827, 2456], turn: 43, type: 'jpeg', isSmooth: true }),
+    ]),
 });
 
 await run('files', {

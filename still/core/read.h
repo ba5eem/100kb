@@ -365,9 +365,10 @@ static inline void project(const float *h, float x, float y, float *u, float *v)
 // n times the variance. `least`: rounding makes it a little less than nothing where all is of one colour, as in a window over the picture or
 // where a lamp is reflected.
 static inline float spread(float s, float s2, int n, float least) { return maxf(s2 - s * s / n, least * n); }
-static float likeMarks(const photo *im, const float *h) {  // do the four corners really look like the marks? 1 = perfectly
+// Do the four corners really look like the marks? 1 = perfectly. Given up when a corner does so no better than `least`.
+static float likeMarks(const photo *im, const float *h, float least) {
   float worst = 1;
-  for (int c = 0; c < 4; c++) {
+  for (int c = 0; c < 4 && worst > least; c++) {
     int x0 = c == 1 || c == 2 ? SIDE - 18 : 0, y0 = c >= 2 ? SIDE - 18 : 0;
     float s = 0, s2 = 0, t = 0, t2 = 0, st = 0;
     int n = 0;
@@ -419,73 +420,85 @@ static void centre(const photo *im, const float *h, int c, float *out) {  // the
   out[2 * c] = u0 + sx * (u1 - u0) + sy * (u2 - u0);
   out[2 * c + 1] = v0 + sx * (v1 - v0) + sy * (v2 - v0);
 }
+#define TRIED 40  // of all marks, these many that were seen most often
+// Can two marks be neighbouring corners? From one to the next it is 181 times e, a seventh of a mark's width, and 160 to 250 times when the
+// camera is tilted by up to 30 degrees. e was measured along level and upright lines, which are longer in a mark that is turned.
+static int neighbours(const mark *a, const mark *b) {
+  float dx = absf(b->x - a->x), dy = absf(b->y - a->y), n = (dx * dx + dy * dy) / (maxf(dx, dy) * rootf(a->e * b->e) + 1e-6f);
+  return n > 136 && n < 250;
+}
+static int square(const mark *a, const mark *b, const mark *c) {  // is there a corner at b, clockwise, of 60 to 120 degrees?
+  float dx = b->x - a->x, dy = b->y - a->y, ex = c->x - b->x, ey = c->y - b->y;
+  return absf(dx * ex + dy * ey) < .58f * (dx * ey - dy * ex);
+}
+static int before(const mark *a, const mark *b) { return a->x + a->y < b->x + b->y; }
+// The four marks that look most like the corners, if they do so more than `best`. Returns how much, and in h where the picture lies.
+static float corners(const photo *im, float best, float *h) {
+  for (int i = 1; i < nmarks; i++) {
+    mark k = marks[i];
+    int j = i - 1;
+    for (; j >= 0 && marks[j].n < k.n; j--) marks[j + 1] = marks[j];
+    marks[j + 1] = k;
+  }
+  const int n = mini(nmarks, TRIED);
+  static uint8_t near[TRIED][TRIED];
+  for (int a = 0; a < n; a++)
+    for (int b = 0; b < n; b++) near[a][b] = a != b && neighbours(&marks[a], &marks[b]);
+  for (int a = 0; a < n; a++)  // around the picture, from the mark that lies farthest to the left and up
+    for (int b = 0; b < n; b++) {
+      const mark *A = &marks[a], *B = &marks[b];
+      if (!near[a][b] || before(B, A)) continue;
+      for (int c = 0; c < n; c++) {
+        const mark *C = &marks[c];
+        if (!near[b][c] || before(C, A) || !square(A, B, C)) continue;
+        for (int d = 0; d < n; d++) {
+          const mark *D = &marks[d];
+          if (!near[c][d] || !near[d][a] || before(D, A) || !square(B, C, D) || !square(C, D, A) || !square(D, A, B)) continue;
+          const float to[8] = {A->x * dd, A->y * dd, B->x * dd, B->y * dd, C->x * dd, C->y * dd, D->x * dd, D->y * dd};
+          float g[9];
+          if (!homography(middles, to, g)) continue;
+          float r = likeMarks(im, g, best);
+          if (r <= best) continue;
+          best = r;
+          memcpy(h, g, 9 * sizeof(float));
+        }
+      }
+    }
+  return best;
+}
+#define ALIKE .45f   // so much they have to look like the corners at least,
+#define SURELY .85f  // and with less than this, others may do so more
 static float quad[8];
 static int find(const photo *im, float *h) {
   // In a very sharp photo from nearby, the red, green and blue stripes of a monitor show, and cut the marks into pieces. In a coarser view
   // they run together again.
   const int first = maxi(1, mini(im->w, im->h) / 1400), views = 4;
   // Sharp marks show at most thresholds, blurred ones only close to the mean, and each corner has its own light: so the marks are collected
+  // over several looks. A corner that does not show yet may do so at the next one, and until then the mark of a QR code beside the picture
+  // may seem to be in its place.
   static const struct {
     int which;
     float cut;
-  } looksAt[] = {{0, 1.2f}, {0, 1.02f}, {0, .95f}, {1, .95f}, {2, 1.02f}, {0, 1.1f}, {0, .8f}};
-  const int all = sizeof looksAt / sizeof *looksAt;
-  for (int t = 0; t < views * all; t++) {
-    if (t % all == 0) {
-      nmarks = 0;
-      if (!shrink(im, first + t / all)) {
-        t += all - 1;
-        continue;
-      }
+  } looks[] = {{0, 1.2f}, {0, 1.02f}, {0, .95f}, {1, .95f}, {2, 1.02f}, {0, 1.1f}, {0, .8f}};
+  const int all = sizeof looks / sizeof *looks;
+  for (int view = first; view < first + views; view++) {
+    if (!shrink(im, view)) continue;
+    nmarks = 0;
+    float best = ALIKE;
+    for (int look = 0; look < all && best < SURELY; look++) {
+      cutAt(looks[look].which, looks[look].cut);
+      scan();
+      best = corners(im, best, h);
     }
-    cutAt(looksAt[t % all].which, looksAt[t % all].cut);
-    scan();
-    for (int i = 1; i < nmarks; i++) {
-      mark k = marks[i];
-      int j = i - 1;
-      for (; j >= 0 && marks[j].n < k.n; j--) marks[j + 1] = marks[j];
-      marks[j + 1] = k;
-    }
-    int n = mini(nmarks, 40);
     info[LUX_MARKS] = nmarks;
-    float best = .45f;
-    int found = 0;
-    for (int a = 0; a < n; a++)
-      for (int b = 0; b < n; b++) {
-        if (a == b) continue;
-        float dx = marks[b].x - marks[a].x, dy = marks[b].y - marks[a].y, d = rootf(dx * dx + dy * dy), e = (marks[a].e + marks[b].e) / 2;
-        if (absf(d / e - 181) > 45) continue;
-        if (dx < absf(dy) * .99f) continue;
-        for (int c = 0; c < n; c++) {
-          if (c == a || c == b) continue;
-          float ex = marks[c].x - marks[b].x, ey = marks[c].y - marks[b].y;
-          if (absf(ex + dy) > .3f * d || absf(ey - dx) > .3f * d) continue;
-          for (int f = 0; f < n; f++) {
-            if (f == a || f == b || f == c) continue;
-            if (absf(marks[f].x - marks[a].x - ex) > .2f * d || absf(marks[f].y - marks[a].y - ey) > .2f * d) continue;
-            int q[4] = {a, b, c, f};
-            float to[8], g[9];
-            for (int i = 0; i < 4; i++) {
-              to[2 * i] = marks[q[i]].x * dd;
-              to[2 * i + 1] = marks[q[i]].y * dd;
-            }
-            if (!homography(middles, to, g)) continue;
-            float r = likeMarks(im, g);
-            if (r <= best) continue;
-            best = r;
-            memcpy(h, g, 9 * sizeof(float));
-            found = 1;
-          }
-        }
-      }
-    if (!found) continue;
+    if (best <= ALIKE) continue;
     for (int c = 0; c < 4; c++) project(h, middles[2 * c], middles[2 * c + 1], &quad[2 * c], &quad[2 * c + 1]);
     for (int r = 0; r < 2; r++) {  // now exactly, unless something disturbs it
       float to[8];
       for (int c = 0; c < 4; c++) centre(im, h, c, to);
       float g[9];
       if (!homography(middles, to, g)) return 0;
-      if (likeMarks(im, g) < best - .1f) break;
+      if (likeMarks(im, g, best - .1f) <= best - .1f) break;
       memcpy(h, g, 9 * sizeof(float));
       memcpy(quad, to, sizeof quad);
     }
