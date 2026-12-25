@@ -36,8 +36,6 @@ struct TransferResult: Equatable, Sendable {
     /// One sentence on where the file is, or why it is not there.
     var storageNote: String
 
-    var isStored: Bool { fileURL != nil }
-
     /// What VoiceOver says when the result appears.
     var announcement: String {
         "File received. \(fileName), \(sizeText). \(storageNote)"

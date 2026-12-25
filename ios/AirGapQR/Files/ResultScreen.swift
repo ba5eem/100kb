@@ -24,7 +24,7 @@ struct ResultScreen: View {
                 }
                 detailSection
             }
-            .navigationTitle(result.isStored ? "File received" : "File not saved")
+            .navigationTitle(result.wasSaved ? "File received" : "File not saved")
             .toolbar {
                 if let goBack {
                     ToolbarItem(placement: .topBarLeading) {

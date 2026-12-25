@@ -76,7 +76,10 @@ struct LuxPanel: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
                 photoButton
+                // Only as wide as its label, so that the other one gets the rest: half of the panel is too little for that on most iPhones,
+                // and ViewThatFits only looks at the two together.
                 cameraButton
+                    .fixedSize(horizontal: true, vertical: false)
             }
             VStack(spacing: 10) {
                 photoButton
@@ -91,7 +94,6 @@ struct LuxPanel: View {
     private var photoButton: some View {
         Button(action: choosePhotos) {
             Label("Choose a photo", systemImage: "photo.on.rectangle")
-                .lineLimit(1)
                 .frame(maxWidth: .infinity)
         }
     }
