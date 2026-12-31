@@ -2,7 +2,7 @@
   "name": "agqr",
   "version": "1.0.0",
   "private": true,
-  "description": "100 KB in one still picture of 380 x 380 pixels, for air-gapped transfer to an iPhone",
+  "description": "A file in one still picture of 380 x 380 pixels, for air-gapped transfer to an iPhone: 32 KB works, 100 KB is the goal",
   "type": "module",
   "license": "UNLICENSED",
   "scripts": {

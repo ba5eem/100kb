@@ -1,11 +1,19 @@
 # 100kb
 
-**A file of 100 KB in one still picture of 380 × 380 pixels.** A screen shows the picture, an iPhone reads it: no network, no cable, no
+**A whole file in one still picture of 380 × 380 pixels.** A screen shows the picture, an iPhone reads it: no network, no cable, no
 pairing, and nothing moves.
+
+| | |
+| --- | --- |
+| **32 KB** | **Works.** A real iPhone read 32,768 random bytes off a Mac's screen in 1.6 seconds, on 31 December 2026. |
+| 51, 68 and 85 KB | Not tried on a real iPhone yet. |
+| 100 KB | The goal. Works from screenshots and in simulation. A real iPhone has **not** read it off a screen yet. |
+
+The work is paused here. **[Where it stands and how to go on](docs/RESEARCH.md)** · [Using it in mini-apps](docs/MINI-APPS.md)
 
 <img src="still/example.png" width="380" height="380" alt="A square of fine coloured noise with a mark in each corner">
 
-This one holds a file of 102,400 random bytes. Random bytes cannot be compressed, so it is all there, in the light of 144,400 pixels.
+This one is the goal: it holds a file of 102,400 random bytes. Random bytes cannot be compressed, so it is all there, in the light of 144,400 pixels.
 
 No QR code can do this: the largest one holds 2,953 bytes. So this is not a QR code, and only the scanner in this repository can read it. The
 format is called Lux. It treats the screen and the camera the way a modem treats a telephone line:
@@ -27,6 +35,8 @@ format is called Lux. It treats the screen and the camera the way a modem treats
 | [`still/scanner/dist/lux-scanner.html`](still/scanner/dist/lux-scanner.html) | The scanner as a web page for Safari on the iPhone. Nothing to install: [how to open it](#use-the-scanner-page). |
 | [`ios/AirGapQR.xcodeproj`](ios/AirGapQR.xcodeproj) | The scanner as an app, Lux. |
 | [`still/FORMAT.md`](still/FORMAT.md) | The format, complete enough to write another sender or reader. |
+| [`docs/RESEARCH.md`](docs/RESEARCH.md) | What works, what does not, and the next steps. **Start here to continue.** |
+| [`docs/MINI-APPS.md`](docs/MINI-APPS.md) | How the mini-apps project can use the 32 KB size. |
 | [`docs/ANIMATED.md`](docs/ANIMATED.md) | The earlier version, an animated QR code. Slower, and it asks less of the camera. |
 
 ## Try it with only an iPhone
@@ -40,6 +50,9 @@ The picture above works too.
 
 ## Send a file from another screen
 
+With files up to 34,000 bytes after compression this has worked with a real iPhone. For a first try, tap *Test file, 32 KB*: the page opens with
+the 100 KB one.
+
 1. Open the sender page on that screen: the file `lux-sender.html`, or **Send** on <https://ba5eem.github.io/100kb/> once that is
    [switched on](#use-the-scanner-page). Choose a file, drop one on the page, or type some text.
 2. Set the screen to full brightness and the browser zoom to 100 %. Turn off night modes: they take the blue out of the picture.
@@ -49,12 +62,11 @@ The picture above works too.
 
 The test file has the SHA-256 `a1a6877913a6d079a573252cc2e08ef282587c0a91c83f32f124024bf9ab3816`.
 
-If the signal does not get there, tap *Test file, 32 KB* on the sender page. It needs a third of the signal, and tells whether phone and
-screen get along at all. The scanner says what else can help.
+If the signal does not get there, send less: *Test file, 32 KB* needs a third of the signal. The scanner says what else can help.
 
 ### How much fits
 
-At most 102,400 bytes, whatever they are. Text and the like is compressed first, so more of it fits. The less there is, the easier the
+By the format, at most 102,400 bytes, whatever they are. Read off a screen by a real iPhone so far: the size of 34,000 bytes. Text and the like is compressed first, so more of it fits. The less there is, the easier the
 picture is to read, because the sender then uses fewer steps of light or more bits that repair the others:
 
 | compressed content up to | bits per pixel that have to arrive, at the least |
@@ -114,7 +126,10 @@ The app asks for the camera and for nothing else. It contains no networking code
 
 ## What has been tested, and what has not
 
-**No real iPhone has been pointed at a real screen yet.** Everything so far is software against software:
+**On a real iPhone, once:** the app read the 32 KB test file off a Mac's screen in 1.6 seconds, and did not read the 100 KB one. The reason is
+not known yet, see [the research notes](docs/RESEARCH.md). The scanner page has not been tried with a real camera.
+
+Everything else is software against software:
 
 - **Screenshots are read** bit for bit at every pixel density, also in Apple's Safari on simulated iPhones with iOS 18, 26 and 27: the
   workflow *Safari, still picture* does that on GitHub's Macs whenever the pages change.
